@@ -25,6 +25,10 @@ browser, so there are no audio files and no third-party audio licenses.
 - **Themes and music**: six colour themes per quiz and three lobby music styles.
 - **Accounts**: admins and hosts, each with their own library. Share quizzes with all hosts;
   others can host or duplicate a shared quiz, only the owner (or an admin) can edit it.
+- **Sign-in options**: username/email + password, **passkeys**, **single sign-on** (any OpenID
+  Connect provider: Google, Microsoft, Authentik, Keycloak, ...). Optional **email sign-up**
+  with confirmation link and password reset once you add an SMTP server, and optional
+  **admin approval** of new accounts.
 - **MCP endpoint** so AI agents (Claude, etc.) can create and edit quizzes for you.
 - **Reports**: every live game and challenge is saved; per-player, per-team and per-question
   views; CSV export (UTF-8, semicolon-separated, opens correctly in Excel EN/DE).
@@ -59,9 +63,11 @@ under **Users**. Players never need an account.
 | `ADMIN_PASSWORD` | (empty) | Password for that admin. Empty = create the admin in the browser instead. |
 | `PORT`           | `3000`  | HTTP port inside the container. |
 | `DATA_DIR`       | `/data` | Holds the SQLite database `blitzwit.db` and the `uploads/` folder. |
-| `PUBLIC_URL`     | (auto)  | Base URL used in links that the MCP endpoint returns, e.g. `https://quiz.example.com`. |
-| `TRUST_PROXY`    | (off)   | Set to `1` or `true` behind a reverse proxy, so rate limits see real client IPs. |
+| `PUBLIC_URL`     | (admin setting) | The address people use, e.g. `https://quiz.example.com`. Used for links in emails, SSO and passkeys. Overrides the "Public address" admin setting. |
+| `TRUST_PROXY`    | (off)   | Behind a reverse proxy set it to the number of proxies in front (usually `1`), so rate limits see real client IPs. Leave it off when Blitzwit is reachable directly. |
 | `MAX_PLAYERS`    | `500`   | Players per live game. |
+| `MAX_GAMES`      | `200`   | Live games at the same time (each host can run 5). |
+| `MAX_SOCKETS_PER_IP` | `100` | Open realtime connections per client IP. Raise it if a whole school shares one IP. |
 
 ### Data and backups
 
@@ -80,6 +86,29 @@ container user (uid 1000): `sudo chown 1000:1000 ./data`.
 
 Deleting a user moves their quizzes, reports and challenges to the admin who deleted them.
 Disabling a user or changing a password signs that user out everywhere.
+
+### Sign-in, sign-up and email
+
+Everything here is under **⚙️ Settings** (admins only), stored in the database:
+
+- **Public address**: filled in from your browser the first time you save. Email links are
+  always built from it, never from the request.
+- **Email (SMTP)**: host, port, encryption (STARTTLS / SSL/TLS), username, password, sender.
+  "Save and send test email" checks it. Any provider works, e.g. your own mail server or the
+  SMTP login of an existing mailbox.
+- **Email sign-up** (needs SMTP): anyone can create a host account; the account works after
+  the confirmation link is clicked. Optionally limited to email domains.
+- **Admin approval** (off by default): new self-registered and SSO-created accounts wait until
+  an admin approves them on the Users page. Admins with a confirmed email get notified.
+- **Passkeys** (on by default): users add them under Account. They need HTTPS (or localhost).
+- **Single sign-on**: add any OpenID Connect provider (issuer URL, client ID, client secret).
+  Register the redirect URI shown there at your provider. Choose whether a first SSO login
+  creates an account, and optionally limit it to email domains. Existing users can connect an
+  SSO login under Account; a login whose verified email matches an existing confirmed account
+  is connected automatically.
+
+The SMTP password and SSO client secrets are stored in the database (never sent back to the
+browser), so protect the data volume and its backups.
 
 ### MCP endpoint for AI agents
 
@@ -127,6 +156,11 @@ location / {
   proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
+
+### Security
+
+See [SECURITY.md](SECURITY.md) for the deployment checklist (HTTPS, reverse proxy, backups)
+and how to report vulnerabilities.
 
 ## Development
 

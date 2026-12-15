@@ -70,6 +70,11 @@ function emptyChoices(n: number): Choice[] {
 
 const str = (v: unknown, max: number, fallback = ''): string =>
   typeof v === 'string' ? v.slice(0, max) : fallback;
+/** Media URLs: own uploads/samples or http(s) only; anything else (javascript:, data:, CSS tricks) is dropped. */
+export const safeMediaUrl = (v: unknown): string | undefined => {
+  const u = str(v, 500).trim();
+  return /^(\/uploads\/|\/samples\/|https?:\/\/)[^\s"'()<>\\]*$/i.test(u) ? u : undefined;
+};
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -85,7 +90,7 @@ export function sanitizeQuiz(input: unknown, existing?: Quiz): Quiz {
     id: existing?.id ?? randomId(),
     title: str(o.title, 120).trim() || 'Untitled quiz',
     description: str(o.description, 500),
-    cover: str(o.cover, 500) || undefined,
+    cover: safeMediaUrl(o.cover),
     theme: THEMES.includes(o.theme as ThemeId) ? (o.theme as ThemeId) : 'lagoon',
     questions: rawQs.map(sanitizeQuestion),
     createdAt: existing?.createdAt ?? now,
@@ -99,7 +104,7 @@ export function sanitizeQuestion(input: unknown): Question {
   const rawChoices = Array.isArray(o.choices) ? o.choices.slice(0, MAX_CHOICES) : [];
   const choices: Choice[] = rawChoices.map((c) => {
     const co = obj(c);
-    return { text: str(co.text, 120), correct: co.correct === true, image: str(co.image, 500) || undefined };
+    return { text: str(co.text, 120), correct: co.correct === true, image: safeMediaUrl(co.image) };
   });
   const s = obj(o.slider);
   const min = num(s.min, 0);
@@ -114,9 +119,9 @@ export function sanitizeQuestion(input: unknown): Question {
     type,
     text: str(o.text, 300),
     body: str(o.body, 1000) || undefined,
-    image: str(o.image, 500) || undefined,
+    image: safeMediaUrl(o.image),
     imageEffect: o.imageEffect === 'reveal' ? 'reveal' : 'none',
-    video: /^https?:\/\//i.test(videoUrl)
+    video: safeMediaUrl(videoUrl) && /^https?:\/\//i.test(videoUrl)
       ? { url: videoUrl, start: clamp(Math.round(num(v.start, 0)), 0, 86400), end: clamp(Math.round(num(v.end, 0)), 0, 86400) }
       : undefined,
     timeLimit: clamp(Math.round(num(o.timeLimit, 20)), 5, 240),

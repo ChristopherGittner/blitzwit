@@ -3,7 +3,7 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import type { AppConfig, User } from '../../shared/types';
 import { api, ApiError, session, type MaybeLogin } from '../api';
 import { Logo, LangSwitch } from '../components';
-import { useI18n } from '../i18n';
+import { isErrorKey, useI18n } from '../i18n';
 import { go, queryParam } from '../App';
 
 type State = { kind: 'checking' } | { kind: 'setup' } | { kind: 'login'; cfg: AppConfig } | { kind: 'ok'; user: User };
@@ -142,7 +142,7 @@ function AuthScreen({ cfg, onDone }: { cfg: AppConfig; onDone: (token: string, u
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState(() => queryParam('error') ?? '');
+  const [error, setError] = useState(() => (isErrorKey(queryParam('error')) ? queryParam('error')! : ''));
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [website, setWebsite] = useState('');

@@ -4,7 +4,7 @@ import type { ApiTokenInfo, AppConfig, IdentityInfo, PasskeyInfo } from '../../s
 import { queryParam } from '../App';
 import { api, session } from '../api';
 import { LangSwitch, Logo } from '../components';
-import { useI18n } from '../i18n';
+import { isErrorKey, useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
 
 export function Account() {
@@ -222,7 +222,7 @@ function SignInMethods() {
   const [cfg, setCfg] = useState<AppConfig>();
   const [passkeys, setPasskeys] = useState<PasskeyInfo[]>([]);
   const [identities, setIdentities] = useState<IdentityInfo[]>([]);
-  const [msg, setMsg] = useState(() => queryParam('error') ?? (queryParam('linked') ? 'account.linked' : ''));
+  const [msg, setMsg] = useState(() => (isErrorKey(queryParam('error')) ? queryParam('error')! : queryParam('linked') ? 'account.linked' : ''));
   const [name, setName] = useState('');
 
   const load = () => {

@@ -302,6 +302,8 @@ const en = {
   'users.create': "Create",
   'users.you': "you",
   'users.created': "Created",
+  'error.serverBusy': "The server is busy. Try again in a few minutes.",
+  'error.tooManyGames': "You already have 5 games running. End one first.",
   'settings.publicUrl': "Public address",
   'settings.publicUrlHint': "The address people use to open Blitzwit. Links in emails use it. Filled in from this browser; change it if you use a different domain. The PUBLIC_URL environment variable overrides it.",
   'error.noPublicUrl': "The public address is not set. An admin has to save it under Settings.",
@@ -715,6 +717,8 @@ const de: Record<Key, string> = {
   'users.create': "Anlegen",
   'users.you': "du",
   'users.created': "Angelegt",
+  'error.serverBusy': "Der Server ist ausgelastet. Versuch es in ein paar Minuten noch einmal.",
+  'error.tooManyGames': "Du hast schon 5 laufende Spiele. Beende zuerst eines.",
   'settings.publicUrl': "Öffentliche Adresse",
   'settings.publicUrlHint': "Die Adresse, unter der Blitzwit erreichbar ist. Links in E-Mails nutzen sie. Vorbelegt aus diesem Browser; ändere sie, wenn du eine andere Domain nutzt. Die Umgebungsvariable PUBLIC_URL hat Vorrang.",
   'error.noPublicUrl': "Die öffentliche Adresse fehlt. Ein Admin muss sie unter Einstellungen speichern.",
@@ -834,6 +838,9 @@ export function detectLang(): Lang {
   if (saved === 'en' || saved === 'de') return saved;
   return navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
 }
+
+/** True for known error keys; used to ignore made-up ?error= values in links. */
+export const isErrorKey = (k: string | null): k is string => !!k && k.startsWith('error.') && k in en;
 
 export type T = (key: Key | string, vars?: Record<string, string | number>) => string;
 

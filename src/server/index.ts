@@ -23,7 +23,8 @@ import { ChallengeError, Challenges } from './challenge.js';
 import { mcpHandler } from './mcp.js';
 import { createAuth } from './auth.js';
 import helmet from 'helmet';
-import { timingSafeEqual } from 'node:crypto';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+import proxyaddr from 'proxy-addr';
 import * as V from './schemas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -510,9 +511,15 @@ const httpServer = createServer(app);
 const io = new Server(httpServer, { maxHttpBufferSize: 1e5 });
 const games = new Map<string, Game & { ownerId?: string }>();
 
+const MAX_GAMES = Number(process.env.MAX_GAMES ?? 200);
+const MAX_GAMES_PER_HOST = 5;
+const MAX_SOCKETS_PER_IP = Number(process.env.MAX_SOCKETS_PER_IP ?? 100);
+const socketsPerIp = new Map<string, number>();
+const gameOwners = new Map<string, string>();
+
 function newPin(): string {
   for (;;) {
-    const pin = String(100000 + Math.floor(Math.random() * 900000));
+    const pin = String(randomInt(100000, 1000000));
     if (!games.has(pin)) return pin;
   }
 }
@@ -549,6 +556,7 @@ function cleanOptions(raw: unknown): GameOptions {
 }
 
 function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string): Game {
+  gameOwners.set(pin, ownerId);
   const game = new Game(pin, quiz, options, {
     toHost: (view) => io.to(`host:${pin}`).emit('host:state', view),
     toPlayer: (id, view) => io.to(`player:${pin}:${id}`).emit('player:state', view),
@@ -570,8 +578,21 @@ function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: stri
 
 io.on('connection', (socket: Socket) => {
   const data = socket.data as SocketData;
+  // Behind a reverse proxy socket.handshake.address is the proxy; use Express' trust-proxy aware IP when available.
+  const sip = proxyaddr(socket.request, app.get('trust proxy fn'));
+  const open = (socketsPerIp.get(sip) ?? 0) + 1;
+  if (open > MAX_SOCKETS_PER_IP) {
+    socket.disconnect(true);
+    return;
+  }
+  socketsPerIp.set(sip, open);
+  socket.on('disconnect', () => {
+    const n = (socketsPerIp.get(sip) ?? 1) - 1;
+    if (n <= 0) socketsPerIp.delete(sip);
+    else socketsPerIp.set(sip, n);
+  });
   const token = (socket.handshake.auth as Record<string, unknown> | undefined)?.token;
-  const ip = socket.handshake.address;
+  const ip = sip;
 
   const hostGame = (): Game | undefined => {
     if (!data.isHost || !data.pin) return undefined;
@@ -589,6 +610,11 @@ io.on('connection', (socket: Socket) => {
       const quiz = store.getQuiz(p.quizId);
       if (!quiz || !canView(host, quiz.ownerId, quiz.shared)) return reply({ ok: false, error: 'error.notFound' });
       if (validateForPlay(quiz).length > 0) return reply({ ok: false, error: 'error.quizInvalid' });
+      // Caps against one account (or a stolen token) filling the server's memory with games.
+      if (games.size >= MAX_GAMES) return reply({ ok: false, error: 'error.serverBusy' });
+      if ([...gameOwners.values()].filter((o) => o === host.id).length >= MAX_GAMES_PER_HOST) {
+        return reply({ ok: false, error: 'error.tooManyGames' });
+      }
       const pin = newPin();
       const game = attachGame(pin, quiz, cleanOptions(p.options), host.id);
       data.pin = pin;
@@ -718,6 +744,7 @@ function closeGame(pin: string) {
   if (!g) return;
   g.dispose();
   games.delete(pin);
+  gameOwners.delete(pin);
   io.in(`host:${pin}`).socketsLeave(`host:${pin}`);
 }
 
