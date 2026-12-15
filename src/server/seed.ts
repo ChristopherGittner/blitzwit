@@ -3,7 +3,40 @@ import type { Store } from './store.js';
 
 const c = (text: string, correct = false) => ({ text, correct });
 
+const island = '/samples/island.svg';
+const treasure = { x: 0.744, y: 0.73, r: 0.07 };
+
 const SAMPLES = [
+  {
+    title: 'Island party: opinions & more',
+    description: 'Pin answers, scales, NPS, word clouds, open answers, brainstorming and slides.',
+    theme: 'sunset',
+    questions: [
+      { type: 'slide', text: 'Welcome to Treasure Island!', body: 'Grab your phone. Some questions have no right answer: we just want to hear from you.', image: island },
+      { type: 'pin', text: 'Where is the treasure buried?', image: island, timeLimit: 20, pinArea: treasure },
+      { type: 'droppin', text: 'Where would you put your beach hut?', image: island, timeLimit: 20 },
+      { type: 'scale', text: 'How much do you like pineapple on pizza?', timeLimit: 20, scale: { steps: 5, minLabel: 'Yuck', maxLabel: 'Love it' } },
+      { type: 'nps', text: 'How likely are you to recommend this quiz to a friend?', timeLimit: 20 },
+      { type: 'wordcloud', text: 'One word: what do you pack for an island trip?', timeLimit: 30 },
+      { type: 'openended', text: 'What would you do with the treasure?', timeLimit: 60 },
+      { type: 'brainstorm', text: 'Ideas for our next team event?', timeLimit: 60, maxIdeas: 2 },
+    ],
+  },
+  {
+    title: 'Inselparty: Meinungen & mehr',
+    description: 'Pin-Antworten, Skalen, NPS, Wortwolken, offene Antworten, Brainstorming und Folien.',
+    theme: 'forest',
+    questions: [
+      { type: 'slide', text: 'Willkommen auf der Schatzinsel!', body: 'Schnapp dir dein Handy. Bei manchen Fragen gibt es kein Richtig oder Falsch.', image: island },
+      { type: 'pin', text: 'Wo ist der Schatz vergraben?', image: island, timeLimit: 20, pinArea: treasure },
+      { type: 'droppin', text: 'Wo würdest du deine Strandhütte bauen?', image: island, timeLimit: 20 },
+      { type: 'scale', text: 'Wie sehr magst du Ananas auf Pizza?', timeLimit: 20, scale: { steps: 5, minLabel: 'Igitt', maxLabel: 'Lecker' } },
+      { type: 'nps', text: 'Wie wahrscheinlich empfiehlst du dieses Quiz weiter?', timeLimit: 20 },
+      { type: 'wordcloud', text: 'Ein Wort: Was packst du für die Insel ein?', timeLimit: 30 },
+      { type: 'openended', text: 'Was würdest du mit dem Schatz machen?', timeLimit: 60 },
+      { type: 'brainstorm', text: 'Ideen für unser nächstes Teamevent?', timeLimit: 60, maxIdeas: 2 },
+    ],
+  },
   {
     title: 'Welcome to Blitzwit!',
     description: 'A short tour of every question type.',
@@ -94,5 +127,6 @@ const SAMPLES = [
 
 export async function seedIfEmpty(store: Store): Promise<void> {
   if ((await store.quizCount()) > 0) return;
-  for (const s of SAMPLES) await store.saveQuiz(sanitizeQuiz(s));
+  // Save in reverse so the newest-first library lists them in this order.
+  for (const s of [...SAMPLES].reverse()) await store.saveQuiz(sanitizeQuiz(s));
 }

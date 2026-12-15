@@ -15,7 +15,7 @@ const quiz = sanitizeQuiz({
   ],
 });
 
-function mkGame() {
+function mkGame(q = quiz, opts: Partial<typeof DEFAULT_OPTIONS> = {}) {
   let host: HostView | undefined;
   const players = new Map<string, PlayerView>();
   let report: Report | undefined;
@@ -25,7 +25,7 @@ function mkGame() {
     kick: () => {},
     finished: (r) => (report = r),
   };
-  const game = new Game('123456', quiz, { ...DEFAULT_OPTIONS }, io);
+  const game = new Game('123456', q, { ...DEFAULT_OPTIONS, ...opts }, io);
   return { game, host: () => host!, player: (id: string) => players.get(id)!, report: () => report };
 }
 
@@ -58,10 +58,10 @@ test('slider closeness', () => {
 
 test('full game flow', async () => {
   const g = mkGame();
-  const a = g.game.join('Alice');
-  const b = g.game.join('Bob');
+  const a = g.game.join({ name: 'Alice' });
+  const b = g.game.join({ name: 'Bob' });
   assert.ok(a.ok && b.ok);
-  assert.deepEqual(g.game.join('alice'), { ok: false, error: 'error.nameTaken' });
+  assert.deepEqual(g.game.join({ name: 'alice' }), { ok: false, error: 'error.nameTaken' });
   assert.equal(g.host().players.length, 2);
   if (!a.ok || !b.ok) return;
 
@@ -117,13 +117,88 @@ test('full game flow', async () => {
 
 test('reconnect with token keeps score, kicked players cannot rejoin', () => {
   const g = mkGame();
-  const a = g.game.join('Alice');
+  const a = g.game.join({ name: 'Alice' });
   assert.ok(a.ok);
   if (!a.ok) return;
   g.game.setConnected(a.playerId, false);
-  const again = g.game.join('whatever', a.token);
+  const again = g.game.join({ name: 'whatever', token: a.token });
   assert.ok(again.ok && again.playerId === a.playerId);
   g.game.kick(a.playerId);
-  assert.equal(g.game.join('Alice', a.token).ok, false);
+  assert.equal(g.game.join({ name: 'Alice', token: a.token }).ok, false);
+  g.game.dispose();
+});
+
+const opinion = sanitizeQuiz({
+  title: 'O',
+  questions: [
+    { type: 'slide', text: 'Hi' },
+    { type: 'pin', text: 'P', image: '/x.png', pinArea: { x: 0.5, y: 0.5, r: 0.1 } },
+    { type: 'nps', text: 'N' },
+    { type: 'wordcloud', text: 'W' },
+    { type: 'brainstorm', text: 'B', maxIdeas: 2 },
+  ],
+});
+
+test('new question types, brainstorm voting and teams', () => {
+  const g = mkGame(opinion, { teamMode: true, teamCount: 2 });
+  const a = g.game.join({ name: 'Ann', team: 0 });
+  const b = g.game.join({ name: 'Bea' });
+  const c = g.game.join({ name: 'Cid' });
+  assert.ok(a.ok && b.ok && c.ok);
+  if (!a.ok || !b.ok || !c.ok) return;
+  assert.equal(g.game.join({ name: 'shithead' }).ok, false, 'word filter on names');
+  assert.deepEqual(g.host().players.map((p) => p.team), [0, 1, 0]);
+
+  g.game.start();
+  assert.equal(g.host().phase, 'question', 'slides skip get-ready');
+  assert.equal(g.game.answer(a.playerId, 0, { kind: 'choice', indices: [0] }).ok, false);
+  g.game.next(); // slide -> next question get ready
+  assert.equal(g.host().phase, 'getready');
+  g.game.next();
+  // pin: inside, edge-outside, miss
+  g.game.answer(a.playerId, 1, { kind: 'point', x: 0.52, y: 0.5 });
+  g.game.answer(b.playerId, 1, { kind: 'point', x: 0.7, y: 0.5 });
+  g.game.answer(c.playerId, 1, { kind: 'point', x: 0.45, y: 0.55 });
+  assert.equal(g.host().phase, 'reveal');
+  assert.equal(g.host().reveal?.points?.filter((p) => p.correct).length, 2);
+  const teams = g.host().teams!;
+  assert.equal(teams[0].team, 0, 'team 0 (two correct) leads');
+  g.game.next(); // scoreboard
+  g.game.next(); // getready nps
+  g.game.next();
+  g.game.answer(a.playerId, 2, { kind: 'number', value: 10 });
+  g.game.answer(b.playerId, 2, { kind: 'number', value: 3 });
+  g.game.answer(c.playerId, 2, { kind: 'number', value: 9 });
+  assert.equal(g.host().reveal?.nps?.score, 33);
+  const scoreBefore = g.player(a.playerId).score;
+  g.game.next(); // opinion: straight to next get-ready, no scoreboard
+  assert.equal(g.host().phase, 'getready');
+  assert.equal(g.player(a.playerId).score, scoreBefore);
+  g.game.next();
+  g.game.answer(a.playerId, 3, { kind: 'text', value: 'Sun cream' });
+  g.game.answer(b.playerId, 3, { kind: 'text', value: 'sun  CREAM' });
+  g.game.answer(c.playerId, 3, { kind: 'text', value: 'Book' });
+  assert.deepEqual(g.host().reveal?.words?.[0], { text: 'Sun cream', count: 2 });
+  g.game.next();
+  g.game.next();
+  g.game.answer(a.playerId, 4, { kind: 'ideas', values: ['Karaoke', 'Bowling'] });
+  g.game.answer(b.playerId, 4, { kind: 'ideas', values: ['karaoke'] });
+  g.game.answer(c.playerId, 4, { kind: 'ideas', values: ['Escape room'] });
+  assert.equal(g.host().reveal?.ideas?.length, 3, 'duplicates merged');
+  g.game.next(); // start vote
+  assert.equal(g.host().phase, 'vote');
+  const ideasForC = g.player(c.playerId).voteIdeas!;
+  assert.ok(!ideasForC.some((i) => i.text === 'Escape room'), 'own idea hidden');
+  const karaoke = ideasForC.find((i) => i.text === 'Karaoke')!.id;
+  assert.equal(g.game.vote(a.playerId, [karaoke]).ok, false, 'cannot vote own idea');
+  const escape = g.player(a.playerId).voteIdeas!.find((i) => i.text === 'Escape room')!.id;
+  g.game.vote(a.playerId, [escape]);
+  g.game.vote(b.playerId, [escape]);
+  g.game.vote(c.playerId, [karaoke]);
+  assert.equal(g.host().phase, 'reveal');
+  assert.deepEqual(g.host().reveal?.ideas?.[0], { id: escape, text: 'Escape room', votes: 2 });
+  g.game.next(); // last question -> podium
+  assert.equal(g.host().phase, 'podium');
+  assert.ok(g.report()?.teams);
   g.game.dispose();
 });

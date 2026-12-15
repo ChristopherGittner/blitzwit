@@ -2,13 +2,39 @@
 
 export const APP_NAME = 'Blitzwit';
 
-export type QuestionType = 'quiz' | 'truefalse' | 'typeanswer' | 'slider' | 'poll' | 'order';
+export type QuestionType =
+  // Scored ("test knowledge")
+  | 'quiz'
+  | 'truefalse'
+  | 'typeanswer'
+  | 'slider'
+  | 'pin'
+  | 'order'
+  // Opinions (no points)
+  | 'poll'
+  | 'scale'
+  | 'nps'
+  | 'droppin'
+  | 'wordcloud'
+  | 'openended'
+  | 'brainstorm'
+  // Presenting
+  | 'slide';
 
-export const QUESTION_TYPES: QuestionType[] = ['quiz', 'truefalse', 'typeanswer', 'slider', 'poll', 'order'];
+export const SCORED_TYPES: QuestionType[] = ['quiz', 'truefalse', 'typeanswer', 'slider', 'pin', 'order'];
+export const OPINION_TYPES: QuestionType[] = ['poll', 'scale', 'nps', 'droppin', 'wordcloud', 'openended', 'brainstorm'];
+export const QUESTION_TYPES: QuestionType[] = [...SCORED_TYPES, ...OPINION_TYPES, 'slide'];
+
+/** Types that need an image to make sense. */
+export const IMAGE_TYPES: QuestionType[] = ['pin', 'droppin'];
+
+export const isScored = (t: QuestionType) => SCORED_TYPES.includes(t);
 
 export interface Choice {
   text: string;
   correct: boolean;
+  /** Optional image instead of / next to the text (quiz, poll). */
+  image?: string;
 }
 
 export interface SliderSpec {
@@ -20,12 +46,33 @@ export interface SliderSpec {
   tolerance: number;
 }
 
+export interface ScaleSpec {
+  /** Number of steps: 2-10, values 1..steps. */
+  steps: number;
+  minLabel: string;
+  maxLabel: string;
+}
+
+/** Circle on an image, in relative coordinates (0..1 of width / height). r is relative to the width. */
+export interface PinArea {
+  x: number;
+  y: number;
+  r: number;
+}
+
+export type ImageEffect = 'none' | 'reveal';
+
 export interface Question {
   id: string;
   type: QuestionType;
   text: string;
+  /** slide: extra body text. */
+  body?: string;
   /** URL of an image shown with the question (uploaded or external). */
   image?: string;
+  imageEffect?: ImageEffect;
+  /** YouTube link or direct video URL, with optional start/end seconds. */
+  video?: { url: string; start: number; end: number };
   /** Seconds players have to answer. */
   timeLimit: number;
   /** Points multiplier: 0 = no points, 1 = standard, 2 = double. */
@@ -35,13 +82,21 @@ export interface Question {
   /** typeanswer: accepted answers (case and accent insensitive). */
   accepted: string[];
   slider: SliderSpec;
+  scale: ScaleSpec;
+  pinArea: PinArea;
+  /** brainstorm: ideas per player (1-3). */
+  maxIdeas: number;
 }
+
+export type ThemeId = 'lagoon' | 'sunset' | 'forest' | 'galaxy' | 'candy' | 'paper';
+export const THEMES: ThemeId[] = ['lagoon', 'sunset', 'forest', 'galaxy', 'candy', 'paper'];
 
 export interface Quiz {
   id: string;
   title: string;
   description: string;
   cover?: string;
+  theme: ThemeId;
   questions: Question[];
   createdAt: string;
   updatedAt: string;
@@ -52,6 +107,7 @@ export interface QuizSummary {
   title: string;
   description: string;
   cover?: string;
+  theme: ThemeId;
   questionCount: number;
   updatedAt: string;
 }
@@ -59,11 +115,16 @@ export interface QuizSummary {
 /** What a player submits. */
 export type Answer =
   | { kind: 'choice'; indices: number[] } // quiz, truefalse, poll
-  | { kind: 'text'; value: string } // typeanswer
-  | { kind: 'number'; value: number } // slider
-  | { kind: 'order'; order: number[] }; // order: indices of the shuffled items, in the player's chosen order
+  | { kind: 'text'; value: string } // typeanswer, wordcloud, openended
+  | { kind: 'number'; value: number } // slider, scale, nps
+  | { kind: 'order'; order: number[] } // order: indices of the shuffled items, in the player's chosen order
+  | { kind: 'point'; x: number; y: number } // pin, droppin
+  | { kind: 'ideas'; values: string[] }; // brainstorm
 
-export type Phase = 'lobby' | 'getready' | 'question' | 'reveal' | 'scoreboard' | 'podium';
+export type Phase = 'lobby' | 'getready' | 'question' | 'reveal' | 'vote' | 'scoreboard' | 'podium';
+
+export type MusicId = 'bouncy' | 'chill' | 'arcade';
+export const MUSIC: MusicId[] = ['bouncy', 'chill', 'arcade'];
 
 export interface GameOptions {
   /** Randomise answer order for quiz questions. */
@@ -74,6 +135,13 @@ export interface GameOptions {
   showTextOnDevices: boolean;
   /** Generate a fun nickname instead of letting players type one. */
   nicknameGenerator: boolean;
+  /** Filter rude words in nicknames and free text answers. */
+  wordFilter: boolean;
+  /** Team mode: players play in 2-4 teams, team score = average of members. */
+  teamMode: boolean;
+  teamCount: number;
+  /** Lobby / scoreboard music. */
+  music: MusicId;
 }
 
 export const DEFAULT_OPTIONS: GameOptions = {
@@ -81,27 +149,40 @@ export const DEFAULT_OPTIONS: GameOptions = {
   streakBonus: true,
   showTextOnDevices: true,
   nicknameGenerator: false,
+  wordFilter: true,
+  teamMode: false,
+  teamCount: 2,
+  music: 'bouncy',
 };
+
+export const AVATARS = ['🦊', '🐼', '🦉', '🐙', '🦄', '🐸', '🐧', '🦁', '🐨', '🦖', '🐝', '🐳', '🦩', '🐢', '🦔', '🐯'];
+export const TEAM_COUNT_MAX = 4;
 
 /** Question as sent to players: no correct answers. */
 export interface PublicQuestion {
   type: QuestionType;
   text: string;
+  body?: string;
   image?: string;
+  imageEffect?: ImageEffect;
+  video?: { url: string; start: number; end: number };
   timeLimit: number;
   points: 0 | 1 | 2;
   /** Choice texts (for order: shuffled items). */
   choices: string[];
+  choiceImages: (string | undefined)[];
   /** For quiz: how many options are correct (lets the UI allow multi-select). */
   correctCount: number;
   slider?: { min: number; max: number; step: number };
+  scale?: ScaleSpec;
+  maxIdeas?: number;
 }
 
 export interface PlayerResult {
   correct: boolean;
   points: number;
   streak: number;
-  /** Was this a question without right/wrong (poll)? */
+  /** Was this a question without right/wrong (opinion)? */
   neutral: boolean;
   answered: boolean;
 }
@@ -109,6 +190,7 @@ export interface PlayerResult {
 export interface LeaderEntry {
   id: string;
   name: string;
+  avatar: string;
   score: number;
   rank: number;
   /** Rank before the last question, for movement animations. */
@@ -116,8 +198,21 @@ export interface LeaderEntry {
   streak: number;
 }
 
+export interface TeamEntry {
+  team: number;
+  score: number;
+  members: number;
+  rank: number;
+}
+
+export interface Idea {
+  id: number;
+  text: string;
+  votes: number;
+}
+
 export interface RevealData {
-  /** quiz/truefalse/poll: answers per choice. */
+  /** quiz/truefalse/poll: answers per choice. scale/nps: answers per value. */
   counts: number[];
   /** Indices of correct choices (quiz/truefalse). */
   correct: number[];
@@ -131,12 +226,26 @@ export interface RevealData {
   /** order: correct order as item texts, and how many got it right. */
   correctOrder?: string[];
   orderCorrectCount?: number;
+  /** pin/droppin: where players tapped. */
+  points?: { x: number; y: number; correct: boolean }[];
+  pinArea?: PinArea;
+  /** scale/nps */
+  average?: number;
+  nps?: { score: number; promoters: number; passives: number; detractors: number };
+  /** wordcloud: word frequencies. openended: answer texts. */
+  words?: { text: string; count: number }[];
+  texts?: string[];
+  /** brainstorm */
+  ideas?: Idea[];
+  voted?: boolean;
   answeredCount: number;
 }
 
 export interface PlayerInfo {
   id: string;
   name: string;
+  avatar: string;
+  team?: number;
   score: number;
   connected: boolean;
 }
@@ -145,14 +254,18 @@ export interface HostView {
   pin: string;
   phase: Phase;
   quizTitle: string;
+  theme: ThemeId;
   questionIndex: number;
   questionCount: number;
   question?: PublicQuestion;
   remainingMs: number;
+  /** Total time of the current timer (question or vote). */
+  totalMs: number;
   players: PlayerInfo[];
   answeredCount: number;
   reveal?: RevealData;
   leaderboard: LeaderEntry[];
+  teams?: TeamEntry[];
   locked: boolean;
   options: GameOptions;
   reportId?: string;
@@ -161,8 +274,12 @@ export interface HostView {
 export interface PlayerView {
   pin: string;
   phase: Phase;
+  theme: ThemeId;
   playerId: string;
   name: string;
+  avatar: string;
+  team?: number;
+  teamRank?: number;
   score: number;
   rank: number;
   playerCount: number;
@@ -170,33 +287,121 @@ export interface PlayerView {
   questionCount: number;
   question?: PublicQuestion;
   remainingMs: number;
+  totalMs: number;
   answered: boolean;
   result?: PlayerResult;
   showText: boolean;
   /** Name of the player directly ahead (for "x points behind ..."). */
   ahead?: { name: string; gap: number };
+  /** brainstorm vote phase: ideas to vote on (own ideas excluded). */
+  voteIdeas?: { id: number; text: string }[];
+  voted?: boolean;
 }
+
+export type ReportKind = 'live' | 'challenge';
 
 export interface ReportSummary {
   id: string;
+  kind: ReportKind;
   quizTitle: string;
   playedAt: string;
+  deadline?: string;
   playerCount: number;
   questionCount: number;
 }
 
+export interface ReportAnswer {
+  answer: string;
+  correct: boolean;
+  points: number;
+  timeMs: number | null;
+}
+
 export interface Report {
   id: string;
+  kind: ReportKind;
   quizId: string;
   quizTitle: string;
   playedAt: string;
+  deadline?: string;
   questions: { text: string; type: QuestionType }[];
   players: {
     name: string;
+    team?: number;
     score: number;
     rank: number;
-    answers: { answer: string; correct: boolean; points: number; timeMs: number | null }[];
+    finished?: boolean;
+    answers: ReportAnswer[];
   }[];
+  teams?: TeamEntry[];
+}
+
+/** Self-paced challenge (assignment) that players do on their own via a link. */
+export interface Challenge {
+  id: string;
+  quiz: Quiz;
+  options: Pick<GameOptions, 'shuffleAnswers' | 'streakBonus' | 'wordFilter'>;
+  createdAt: string;
+  deadline: string;
+  /** display index -> original index per question (same for every player). */
+  shuffles: number[][];
+  players: ChallengePlayer[];
+}
+
+export interface ChallengePlayer {
+  id: string;
+  token: string;
+  name: string;
+  avatar: string;
+  score: number;
+  streak: number;
+  current: number;
+  /** Server time when the current question was handed out. */
+  startedAt?: number;
+  answers: ReportAnswer[];
+  finished: boolean;
+}
+
+export interface ChallengeSummary {
+  id: string;
+  quizTitle: string;
+  createdAt: string;
+  deadline: string;
+  playerCount: number;
+  finishedCount: number;
+  open: boolean;
+}
+
+/** What a challenge player sees for the current step. */
+export interface ChallengeStep {
+  done: boolean;
+  index: number;
+  total: number;
+  score: number;
+  question?: PublicQuestion;
+  remainingMs: number;
+  rank?: number;
+  playerCount?: number;
+}
+
+export interface ChallengeFeedback {
+  correct: boolean;
+  neutral: boolean;
+  points: number;
+  score: number;
+  streak: number;
+  /** Human-readable correct answer for scored questions. */
+  solution?: string;
+}
+
+export interface ChallengeInfo {
+  id: string;
+  title: string;
+  description: string;
+  theme: ThemeId;
+  questionCount: number;
+  deadline: string;
+  open: boolean;
 }
 
 export interface AppConfig {

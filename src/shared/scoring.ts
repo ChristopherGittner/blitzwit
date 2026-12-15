@@ -28,7 +28,21 @@ export interface Evaluation {
 export function evaluate(q: Question, a: Answer, shuffle?: number[]): Evaluation {
   switch (q.type) {
     case 'poll':
+    case 'scale':
+    case 'nps':
+    case 'droppin':
+    case 'wordcloud':
+    case 'openended':
+    case 'brainstorm':
+    case 'slide':
       return { correct: false, quality: 0, neutral: true };
+    case 'pin': {
+      if (a.kind !== 'point') return wrong();
+      const { x, y, r } = q.pinArea;
+      // The area is a circle in relative coordinates (an ellipse on non-square images).
+      const d = Math.hypot((a.x - x) / r, (a.y - y) / r);
+      return d <= 1 ? right(1) : wrong();
+    }
     case 'quiz':
     case 'truefalse': {
       if (a.kind !== 'choice' || a.indices.length === 0) return wrong();
@@ -99,5 +113,9 @@ export function describeAnswer(q: Question, a: Answer | undefined, shuffle?: num
       return String(a.value);
     case 'order':
       return a.order.map((d) => q.choices[shuffle ? shuffle[d] : d]?.text ?? '?').join(' > ');
+    case 'point':
+      return `(${Math.round(a.x * 100)}%, ${Math.round(a.y * 100)}%)`;
+    case 'ideas':
+      return a.values.join(' | ');
   }
 }

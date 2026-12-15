@@ -1,23 +1,31 @@
-import { describeAnswer, evaluate, pointsFor, type Evaluation } from '../shared/scoring.js';
+import { describeAnswer, evaluate, normalizeText, pointsFor, type Evaluation } from '../shared/scoring.js';
 import { playableQuestion, randomId } from '../shared/quiz.js';
-import type {
-  Answer,
-  GameOptions,
-  HostView,
-  LeaderEntry,
-  Phase,
-  PlayerResult,
-  PlayerView,
-  PublicQuestion,
-  Question,
-  Quiz,
-  Report,
-  RevealData,
+import { cloudWords, containsRude, maskRude } from '../shared/text.js';
+import {
+  AVATARS,
+  isScored,
+  TEAM_COUNT_MAX,
+  type Answer,
+  type GameOptions,
+  type HostView,
+  type Idea,
+  type LeaderEntry,
+  type Phase,
+  type PlayerResult,
+  type PlayerView,
+  type PublicQuestion,
+  type Question,
+  type Quiz,
+  type Report,
+  type RevealData,
+  type TeamEntry,
 } from '../shared/types.js';
 import { randomNickname } from './nicknames.js';
 
 export const GET_READY_MS = 4000;
-export const MAX_PLAYERS = 300;
+export const VOTE_MS = 30_000;
+export const MAX_VOTES = 3;
+export const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 500);
 export const NAME_MAX = 20;
 
 export interface GameIO {
@@ -38,12 +46,26 @@ interface Player {
   id: string;
   token: string;
   name: string;
+  avatar: string;
+  team?: number;
   score: number;
   streak: number;
   connected: boolean;
   prevRank?: number;
   answers: (AnswerRecord | undefined)[];
   lastResult?: PlayerResult;
+}
+
+interface BrainstormIdea extends Idea {
+  authors: Set<string>;
+  key: string;
+}
+
+export interface JoinRequest {
+  name?: unknown;
+  token?: unknown;
+  avatar?: unknown;
+  team?: unknown;
 }
 
 export type JoinResult =
@@ -62,11 +84,16 @@ export class Game {
   private kicked = new Set<string>();
   private questionStart = 0;
   private deadline = 0;
+  private timerTotal = 0;
   private timer?: NodeJS.Timeout;
   /** display index -> original index, per question */
   private shuffles: number[][] = [];
   private reveal?: RevealData;
   private reportId?: string;
+  // Brainstorm state for the current question.
+  private ideas: BrainstormIdea[] = [];
+  private votes = new Map<string, number[]>();
+  private voted = false;
 
   constructor(
     readonly pin: string,
@@ -74,6 +101,7 @@ export class Game {
     readonly options: GameOptions,
     private io: GameIO,
   ) {
+    this.options = { ...options, teamCount: Math.min(Math.max(options.teamCount, 2), TEAM_COUNT_MAX) };
     this.questions = quiz.questions.map(playableQuestion);
     this.shuffles = this.questions.map((q) => {
       const ids = q.choices.map((_, i) => i);
@@ -85,8 +113,9 @@ export class Game {
 
   // ---------- players ----------
 
-  join(rawName: string, token?: string): JoinResult {
+  join(req: JoinRequest): JoinResult {
     this.touch();
+    const token = typeof req.token === 'string' ? req.token : undefined;
     if (token) {
       const existing = [...this.players.values()].find((p) => p.token === token);
       if (existing) {
@@ -94,18 +123,25 @@ export class Game {
         this.broadcast();
         return { ok: true, playerId: existing.id, token: existing.token, name: existing.name };
       }
+      if (this.kicked.has(token)) return { ok: false, error: 'error.kicked' };
     }
-    if (token && this.kicked.has(token)) return { ok: false, error: 'error.kicked' };
     if (this.locked) return { ok: false, error: 'error.locked' };
     if (this.phase === 'podium') return { ok: false, error: 'error.gameOver' };
     if (this.players.size >= MAX_PLAYERS) return { ok: false, error: 'error.full' };
-    let name = this.options.nicknameGenerator ? this.uniqueNickname() : cleanName(rawName);
+    const name = this.options.nicknameGenerator ? this.uniqueNickname() : cleanName(req.name);
     if (!name) return { ok: false, error: 'error.nameRequired' };
+    if (this.options.wordFilter && containsRude(name)) return { ok: false, error: 'error.nameRude' };
     if (this.nameTaken(name)) return { ok: false, error: 'error.nameTaken' };
+    const avatar =
+      typeof req.avatar === 'string' && AVATARS.includes(req.avatar)
+        ? req.avatar
+        : AVATARS[Math.floor(Math.random() * AVATARS.length)];
     const p: Player = {
       id: randomId(10),
       token: randomId(24),
       name,
+      avatar,
+      team: this.options.teamMode ? this.pickTeam(req.team) : undefined,
       score: 0,
       streak: 0,
       connected: true,
@@ -114,6 +150,13 @@ export class Game {
     this.players.set(p.id, p);
     this.broadcast();
     return { ok: true, playerId: p.id, token: p.token, name };
+  }
+
+  private pickTeam(wanted: unknown): number {
+    const n = this.options.teamCount;
+    if (Number.isInteger(wanted) && (wanted as number) >= 0 && (wanted as number) < n) return wanted as number;
+    const sizes = Array.from({ length: n }, (_, t) => [...this.players.values()].filter((p) => p.team === t).length);
+    return sizes.indexOf(Math.min(...sizes));
   }
 
   private nameTaken(name: string): boolean {
@@ -133,9 +176,7 @@ export class Game {
     const p = this.players.get(playerId);
     if (!p) return;
     p.connected = connected;
-    // If the last missing player drops during a question, close it.
-    if (!connected && this.phase === 'question' && this.allAnswered()) this.endQuestion();
-    else this.broadcast();
+    this.checkAllDone();
   }
 
   kick(playerId: string): void {
@@ -144,7 +185,12 @@ export class Game {
     this.players.delete(playerId);
     this.kicked.add(p.token);
     this.io.kick(playerId);
+    this.checkAllDone();
+  }
+
+  private checkAllDone(): void {
     if (this.phase === 'question' && this.allAnswered()) this.endQuestion();
+    else if (this.phase === 'vote' && this.allVoted()) this.endVote();
     else this.broadcast();
   }
 
@@ -173,36 +219,59 @@ export class Game {
   /** Host pressed "next". */
   next(): void {
     this.touch();
+    const q = this.questions[this.qIndex];
     switch (this.phase) {
       case 'getready':
         this.openQuestion();
         break;
       case 'question':
-        this.endQuestion();
+        if (q?.type === 'slide') this.advance();
+        else this.endQuestion();
+        break;
+      case 'vote':
+        this.endVote();
         break;
       case 'reveal':
-        if (this.qIndex >= this.questions.length - 1) this.finish();
+        if (q.type === 'brainstorm' && !this.voted && this.ideas.length >= 2) this.startVote();
+        else if (!isScored(q.type)) this.advance();
+        else if (this.qIndex >= this.questions.length - 1) this.finish();
         else this.setPhase('scoreboard');
         break;
       case 'scoreboard':
-        this.goToQuestion(this.qIndex + 1);
+        this.advance();
         break;
       default:
         break;
     }
   }
 
+  /** Go to the next question, or the podium after the last. */
+  private advance(): void {
+    if (this.qIndex >= this.questions.length - 1) this.finish();
+    else this.goToQuestion(this.qIndex + 1);
+  }
+
   /** End the game early and go to the podium. */
   endNow(): void {
     if (this.phase === 'podium') return;
-    if (this.phase === 'question') this.endQuestion();
+    if (this.phase === 'question' && this.questions[this.qIndex]?.type !== 'slide') this.endQuestion();
     this.finish();
   }
 
   private goToQuestion(i: number): void {
     this.qIndex = i;
     this.reveal = undefined;
+    this.ideas = [];
+    this.votes.clear();
+    this.voted = false;
     for (const p of this.players.values()) p.lastResult = undefined;
+    if (this.questions[i].type === 'slide') {
+      // Slides have no answers and no timer: show them straight away.
+      this.clearTimer();
+      this.deadline = 0;
+      this.setPhase('question');
+      return;
+    }
     this.setPhase('getready');
     this.schedule(GET_READY_MS, () => this.openQuestion());
   }
@@ -211,21 +280,23 @@ export class Game {
     if (this.phase !== 'getready') return;
     const q = this.questions[this.qIndex];
     this.questionStart = Date.now();
-    this.deadline = this.questionStart + q.timeLimit * 1000;
+    this.timerTotal = q.timeLimit * 1000;
+    this.deadline = this.questionStart + this.timerTotal;
     this.setPhase('question');
-    this.schedule(q.timeLimit * 1000 + 300, () => this.endQuestion());
+    this.schedule(this.timerTotal + 300, () => this.endQuestion());
   }
 
-  answer(playerId: string, questionIndex: number, answer: Answer): { ok: boolean; error?: string } {
+  answer(playerId: string, questionIndex: number, raw: unknown): { ok: boolean; error?: string } {
     this.touch();
     const p = this.players.get(playerId);
     if (!p) return { ok: false, error: 'error.notInGame' };
     if (this.phase !== 'question' || questionIndex !== this.qIndex) return { ok: false, error: 'error.tooLate' };
-    if (p.answers[this.qIndex]) return { ok: false, error: 'error.alreadyAnswered' };
-    if (!validAnswerShape(this.questions[this.qIndex], answer)) return { ok: false, error: 'error.badAnswer' };
     const q = this.questions[this.qIndex];
+    if (q.type === 'slide') return { ok: false, error: 'error.badAnswer' };
+    if (p.answers[this.qIndex]) return { ok: false, error: 'error.alreadyAnswered' };
+    if (!validAnswerShape(q, raw)) return { ok: false, error: 'error.badAnswer' };
     const shuffle = this.shuffles[this.qIndex];
-    const normalized = this.toOriginal(q, answer, shuffle);
+    const normalized = this.cleanAnswer(this.toOriginal(raw, shuffle));
     const elapsedMs = Math.min(Date.now() - this.questionStart, q.timeLimit * 1000);
     const ev = evaluate(q, normalized, q.type === 'order' ? shuffle : undefined);
     p.answers[this.qIndex] = { answer: normalized, elapsedMs, ev, points: 0 };
@@ -235,13 +306,29 @@ export class Game {
   }
 
   /** Map choice indices from display order back to original order (order answers stay as display indices). */
-  private toOriginal(q: Question, a: Answer, shuffle: number[]): Answer {
+  private toOriginal(a: Answer, shuffle: number[]): Answer {
     if (a.kind === 'choice') return { kind: 'choice', indices: [...new Set(a.indices.map((i) => shuffle[i]))] };
     return a;
   }
 
+  private cleanAnswer(a: Answer): Answer {
+    if (a.kind === 'text') {
+      const value = a.value.trim().replace(/\s+/g, ' ');
+      return { kind: 'text', value: this.options.wordFilter ? maskRude(value) : value };
+    }
+    if (a.kind === 'ideas') {
+      const values = a.values.map((v) => v.trim().replace(/\s+/g, ' ')).filter(Boolean);
+      return { kind: 'ideas', values: this.options.wordFilter ? values.map(maskRude) : values };
+    }
+    return a;
+  }
+
+  private activePlayers(): Player[] {
+    return [...this.players.values()].filter((p) => p.connected);
+  }
+
   private allAnswered(): boolean {
-    const active = [...this.players.values()].filter((p) => p.connected);
+    const active = this.activePlayers();
     return active.length > 0 && active.every((p) => p.answers[this.qIndex]);
   }
 
@@ -250,10 +337,11 @@ export class Game {
     this.clearTimer();
     const q = this.questions[this.qIndex];
     const ranksBefore = this.rankMap();
+    const scored = isScored(q.type);
     for (const p of this.players.values()) {
       p.prevRank = ranksBefore.get(p.id);
       const rec = p.answers[this.qIndex];
-      if (q.type === 'poll') {
+      if (!scored) {
         p.lastResult = { correct: false, points: 0, streak: p.streak, neutral: true, answered: !!rec };
         continue;
       }
@@ -272,7 +360,71 @@ export class Game {
         answered: !!rec,
       };
     }
+    if (q.type === 'brainstorm') this.collectIdeas();
     this.reveal = this.buildReveal(q);
+    this.setPhase('reveal');
+  }
+
+  // ---------- brainstorm ----------
+
+  private collectIdeas(): void {
+    const byKey = new Map<string, BrainstormIdea>();
+    for (const p of this.players.values()) {
+      const rec = p.answers[this.qIndex];
+      if (rec?.answer.kind !== 'ideas') continue;
+      for (const text of rec.answer.values) {
+        const key = normalizeText(text);
+        if (!key) continue;
+        const idea = byKey.get(key) ?? { id: byKey.size, text, votes: 0, authors: new Set<string>(), key };
+        idea.authors.add(p.id);
+        byKey.set(key, idea);
+      }
+    }
+    this.ideas = [...byKey.values()];
+  }
+
+  private startVote(): void {
+    this.votes.clear();
+    this.timerTotal = VOTE_MS;
+    this.deadline = Date.now() + VOTE_MS;
+    this.setPhase('vote');
+    this.schedule(VOTE_MS + 300, () => this.endVote());
+  }
+
+  vote(playerId: string, ids: unknown): { ok: boolean; error?: string } {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: 'error.notInGame' };
+    if (this.phase !== 'vote') return { ok: false, error: 'error.tooLate' };
+    if (this.votes.has(playerId)) return { ok: false, error: 'error.alreadyAnswered' };
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_VOTES) return { ok: false, error: 'error.badAnswer' };
+    const unique = [...new Set(ids)];
+    const valid = unique.every((id) => {
+      const idea = this.ideas.find((i) => i.id === id);
+      return idea && !idea.authors.has(playerId);
+    });
+    if (!valid) return { ok: false, error: 'error.badAnswer' };
+    this.votes.set(playerId, unique as number[]);
+    if (this.allVoted()) this.endVote();
+    else this.broadcast();
+    return { ok: true };
+  }
+
+  private allVoted(): boolean {
+    // Players who can't vote for anything (only own ideas) don't hold up the vote.
+    const voters = this.activePlayers().filter((p) => this.ideas.some((i) => !i.authors.has(p.id)));
+    return voters.length > 0 && voters.every((p) => this.votes.has(p.id));
+  }
+
+  private endVote(): void {
+    if (this.phase !== 'vote') return;
+    this.clearTimer();
+    for (const idea of this.ideas) idea.votes = 0;
+    for (const ids of this.votes.values()) for (const id of ids) {
+      const idea = this.ideas.find((i) => i.id === id);
+      if (idea) idea.votes++;
+    }
+    this.voted = true;
+    this.reveal = this.buildReveal(this.questions[this.qIndex]);
     this.setPhase('reveal');
   }
 
@@ -335,11 +487,25 @@ export class Game {
       .map((p) => ({
         id: p.id,
         name: p.name,
+        avatar: p.avatar,
         score: p.score,
         rank: ranks.get(p.id)!,
         prevRank: p.prevRank,
         streak: p.streak,
       }));
+  }
+
+  /** Team score = average of members, so uneven teams stay fair. */
+  teams(): TeamEntry[] | undefined {
+    if (!this.options.teamMode) return undefined;
+    const entries = Array.from({ length: this.options.teamCount }, (_, team) => {
+      const members = [...this.players.values()].filter((p) => p.team === team);
+      const score = members.length ? Math.round(members.reduce((s, p) => s + p.score, 0) / members.length) : 0;
+      return { team, score, members: members.length, rank: 0 };
+    });
+    const sorted = [...entries].sort((a, b) => b.score - a.score);
+    for (const e of entries) e.rank = sorted.findIndex((s) => s.score === e.score) + 1;
+    return entries.sort((a, b) => a.rank - b.rank || a.team - b.team);
   }
 
   private publicQuestion(): PublicQuestion | undefined {
@@ -349,20 +515,27 @@ export class Game {
     return {
       type: q.type,
       text: q.text,
+      body: q.body,
       image: q.image,
+      imageEffect: q.imageEffect,
+      video: q.video,
       timeLimit: q.timeLimit,
       points: q.points,
       choices: shuffle.map((i) => q.choices[i].text),
+      choiceImages: shuffle.map((i) => q.choices[i].image),
       correctCount: q.type === 'quiz' ? q.choices.filter((c) => c.correct).length : 1,
       slider: q.type === 'slider' ? { min: q.slider.min, max: q.slider.max, step: q.slider.step } : undefined,
+      scale: q.type === 'scale' ? q.scale : undefined,
+      maxIdeas: q.type === 'brainstorm' ? q.maxIdeas : undefined,
     };
   }
 
   private remainingMs(): number {
-    return this.phase === 'question' ? Math.max(this.deadline - Date.now(), 0) : 0;
+    return this.phase === 'question' || this.phase === 'vote' ? Math.max(this.deadline - Date.now(), 0) : 0;
   }
 
   private answeredCount(): number {
+    if (this.phase === 'vote') return this.votes.size;
     return [...this.players.values()].filter((p) => p.answers[this.qIndex]).length;
   }
 
@@ -370,47 +543,114 @@ export class Game {
     const shuffle = this.shuffles[this.qIndex];
     const recs = [...this.players.values()].map((p) => p.answers[this.qIndex]).filter((r): r is AnswerRecord => !!r);
     const data: RevealData = { counts: [], correct: [], answeredCount: recs.length };
-    if (q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll') {
-      const origCounts = q.choices.map(() => 0);
-      for (const r of recs) if (r.answer.kind === 'choice') for (const i of r.answer.indices) origCounts[i]++;
-      data.counts = shuffle.map((i) => origCounts[i]);
-      data.correct = q.type === 'poll' ? [] : shuffle.map((orig, disp) => (q.choices[orig].correct ? disp : -1)).filter((d) => d >= 0);
-    } else if (q.type === 'typeanswer') {
-      data.accepted = q.accepted;
-      const tally = new Map<string, { text: string; count: number; correct: boolean }>();
-      for (const r of recs) {
-        if (r.answer.kind !== 'text') continue;
-        const key = r.answer.value.trim().toLowerCase();
-        const t = tally.get(key) ?? { text: r.answer.value.trim(), count: 0, correct: r.ev.correct };
-        t.count++;
-        tally.set(key, t);
+    const numbers = () => recs.map((r) => (r.answer.kind === 'number' ? r.answer.value : NaN)).filter(Number.isFinite);
+    const texts = () => recs.map((r) => (r.answer.kind === 'text' ? r.answer.value : '')).filter(Boolean);
+    switch (q.type) {
+      case 'quiz':
+      case 'truefalse':
+      case 'poll': {
+        const origCounts = q.choices.map(() => 0);
+        for (const r of recs) if (r.answer.kind === 'choice') for (const i of r.answer.indices) origCounts[i]++;
+        data.counts = shuffle.map((i) => origCounts[i]);
+        data.correct =
+          q.type === 'poll' ? [] : shuffle.map((orig, disp) => (q.choices[orig].correct ? disp : -1)).filter((d) => d >= 0);
+        break;
       }
-      data.topTexts = [...tally.values()].sort((a, b) => b.count - a.count).slice(0, 8);
-    } else if (q.type === 'slider') {
-      data.sliderAnswer = q.slider.answer;
-      data.sliderTolerance = q.slider.tolerance;
-      data.sliderValues = recs.map((r) => (r.answer.kind === 'number' ? r.answer.value : NaN)).filter(Number.isFinite);
-    } else if (q.type === 'order') {
-      data.correctOrder = q.choices.map((c) => c.text);
-      data.orderCorrectCount = recs.filter((r) => r.ev.correct).length;
+      case 'typeanswer': {
+        data.accepted = q.accepted;
+        const tally = new Map<string, { text: string; count: number; correct: boolean }>();
+        for (const r of recs) {
+          if (r.answer.kind !== 'text') continue;
+          const key = r.answer.value.trim().toLowerCase();
+          const t = tally.get(key) ?? { text: r.answer.value.trim(), count: 0, correct: r.ev.correct };
+          t.count++;
+          tally.set(key, t);
+        }
+        data.topTexts = [...tally.values()].sort((a, b) => b.count - a.count).slice(0, 8);
+        break;
+      }
+      case 'slider':
+        data.sliderAnswer = q.slider.answer;
+        data.sliderTolerance = q.slider.tolerance;
+        data.sliderValues = numbers();
+        break;
+      case 'order':
+        data.correctOrder = q.choices.map((c) => c.text);
+        data.orderCorrectCount = recs.filter((r) => r.ev.correct).length;
+        break;
+      case 'pin':
+      case 'droppin':
+        data.points = recs
+          .filter((r) => r.answer.kind === 'point')
+          .map((r) => {
+            const a = r.answer as { x: number; y: number };
+            return { x: a.x, y: a.y, correct: r.ev.correct };
+          });
+        if (q.type === 'pin') data.pinArea = q.pinArea;
+        data.correct = [];
+        break;
+      case 'scale':
+      case 'nps': {
+        const vals = numbers();
+        const lo = q.type === 'nps' ? 0 : 1;
+        const hi = q.type === 'nps' ? 10 : q.scale.steps;
+        data.counts = Array.from({ length: hi - lo + 1 }, (_, i) => vals.filter((v) => v === lo + i).length);
+        data.average = vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : undefined;
+        if (q.type === 'nps') {
+          const promoters = vals.filter((v) => v >= 9).length;
+          const detractors = vals.filter((v) => v <= 6).length;
+          const passives = vals.length - promoters - detractors;
+          data.nps = {
+            promoters,
+            passives,
+            detractors,
+            score: vals.length ? Math.round(((promoters - detractors) / vals.length) * 100) : 0,
+          };
+        }
+        break;
+      }
+      case 'wordcloud':
+        data.words = cloudWords(texts().filter((t) => !t.includes('*')));
+        break;
+      case 'openended':
+        data.texts = texts();
+        break;
+      case 'brainstorm':
+        data.ideas = this.ideas
+          .map(({ id, text, votes }) => ({ id, text, votes }))
+          .sort((a, b) => (this.voted ? b.votes - a.votes : 0) || a.id - b.id);
+        data.voted = this.voted;
+        break;
+      case 'slide':
+        break;
     }
     return data;
   }
 
   hostView(): HostView {
-    const showQuestion = this.phase === 'getready' || this.phase === 'question' || this.phase === 'reveal';
+    const showQuestion = ['getready', 'question', 'reveal', 'vote'].includes(this.phase);
     return {
       pin: this.pin,
       phase: this.phase,
       quizTitle: this.quiz.title,
+      theme: this.quiz.theme,
       questionIndex: this.qIndex,
       questionCount: this.questions.length,
       question: showQuestion ? this.publicQuestion() : undefined,
       remainingMs: this.remainingMs(),
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, score: p.score, connected: p.connected })),
+      totalMs: this.timerTotal,
+      players: [...this.players.values()].map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatar: p.avatar,
+        team: p.team,
+        score: p.score,
+        connected: p.connected,
+      })),
       answeredCount: this.answeredCount(),
-      reveal: this.phase === 'reveal' ? this.reveal : undefined,
+      reveal: this.phase === 'reveal' || this.phase === 'vote' ? this.reveal : undefined,
       leaderboard: this.leaderboard(this.phase === 'podium' ? 10 : 5),
+      teams: this.teams(),
       locked: this.locked,
       options: this.options,
       reportId: this.reportId,
@@ -425,24 +665,32 @@ export class Game {
     const sorted = this.sorted();
     const idx = sorted.findIndex((x) => x.id === p.id);
     const aheadP = idx > 0 ? sorted[idx - 1] : undefined;
-    const inQuestion = this.phase === 'getready' || this.phase === 'question';
+    const showQ = ['getready', 'question', 'reveal', 'vote'].includes(this.phase);
+    const teams = this.teams();
     return {
       pin: this.pin,
       phase: this.phase,
+      theme: this.quiz.theme,
       playerId: p.id,
       name: p.name,
-      // Hide score changes until the reveal.
+      avatar: p.avatar,
+      team: p.team,
+      teamRank: teams?.find((t) => t.team === p.team)?.rank,
       score: p.score,
       rank,
       playerCount: this.players.size,
       questionIndex: this.qIndex,
       questionCount: this.questions.length,
-      question: inQuestion || this.phase === 'reveal' ? this.publicQuestion() : undefined,
+      question: showQ ? this.publicQuestion() : undefined,
       remainingMs: this.remainingMs(),
+      totalMs: this.timerTotal,
       answered: !!p.answers[this.qIndex],
       result: this.phase === 'reveal' || this.phase === 'scoreboard' ? p.lastResult : undefined,
       showText: this.options.showTextOnDevices,
       ahead: aheadP && aheadP.score > p.score ? { name: aheadP.name, gap: aheadP.score - p.score } : undefined,
+      voteIdeas:
+        this.phase === 'vote' ? this.ideas.filter((i) => !i.authors.has(p.id)).map(({ id, text }) => ({ id, text })) : undefined,
+      voted: this.phase === 'vote' ? this.votes.has(p.id) : undefined,
     };
   }
 
@@ -459,12 +707,14 @@ export class Game {
     const ranks = this.rankMap();
     return {
       id: randomId(12),
+      kind: 'live',
       quizId: this.quiz.id,
       quizTitle: this.quiz.title,
       playedAt: new Date().toISOString(),
       questions: this.questions.map((q) => ({ text: q.text, type: q.type })),
       players: this.sorted().map((p) => ({
         name: p.name,
+        team: p.team,
         score: p.score,
         rank: ranks.get(p.id)!,
         answers: this.questions.map((q, i) => {
@@ -477,6 +727,7 @@ export class Game {
           };
         }),
       })),
+      teams: this.teams(),
     };
   }
 }
@@ -490,11 +741,14 @@ export function cleanName(raw: unknown): string {
     .slice(0, NAME_MAX);
 }
 
-function validAnswerShape(q: Question, a: unknown): a is Answer {
+const inUnit = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+
+export function validAnswerShape(q: Question, a: unknown): a is Answer {
   if (!a || typeof a !== 'object') return false;
   const o = a as Record<string, unknown>;
   const n = q.choices.length;
   const isIdx = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
+  const isInt = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
   switch (q.type) {
     case 'quiz':
     case 'truefalse':
@@ -502,8 +756,27 @@ function validAnswerShape(q: Question, a: unknown): a is Answer {
       return o.kind === 'choice' && Array.isArray(o.indices) && o.indices.length <= n && o.indices.every(isIdx);
     case 'typeanswer':
       return o.kind === 'text' && typeof o.value === 'string' && o.value.length <= 100;
+    case 'wordcloud':
+      return o.kind === 'text' && typeof o.value === 'string' && o.value.trim().length > 0 && o.value.length <= 40;
+    case 'openended':
+      return o.kind === 'text' && typeof o.value === 'string' && o.value.trim().length > 0 && o.value.length <= 250;
     case 'slider':
       return o.kind === 'number' && typeof o.value === 'number' && Number.isFinite(o.value);
+    case 'scale':
+      return o.kind === 'number' && isInt(o.value, 1, q.scale.steps);
+    case 'nps':
+      return o.kind === 'number' && isInt(o.value, 0, 10);
+    case 'pin':
+    case 'droppin':
+      return o.kind === 'point' && inUnit(o.x) && inUnit(o.y);
+    case 'brainstorm':
+      return (
+        o.kind === 'ideas' &&
+        Array.isArray(o.values) &&
+        o.values.length >= 1 &&
+        o.values.length <= q.maxIdeas &&
+        o.values.every((v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 80)
+      );
     case 'order':
       return (
         o.kind === 'order' &&
@@ -512,10 +785,12 @@ function validAnswerShape(q: Question, a: unknown): a is Answer {
         o.order.every(isIdx) &&
         new Set(o.order).size === n
       );
+    case 'slide':
+      return false;
   }
 }
 
-function shuffle<T>(arr: T[]): T[] {
+export function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -524,7 +799,7 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-function shuffleNotIdentity(ids: number[]): number[] {
+export function shuffleNotIdentity(ids: number[]): number[] {
   if (ids.length < 2) return ids;
   for (let i = 0; i < 10; i++) {
     const s = shuffle(ids);

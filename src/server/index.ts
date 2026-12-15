@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server, type Socket } from 'socket.io';
 import { randomId, sanitizeQuiz, validateForPlay } from '../shared/quiz.js';
-import { APP_NAME, DEFAULT_OPTIONS, type AppConfig, type GameOptions, type Quiz } from '../shared/types.js';
+import { APP_NAME, DEFAULT_OPTIONS, MUSIC, TEAM_COUNT_MAX, type AppConfig, type GameOptions, type MusicId, type Quiz } from '../shared/types.js';
+import { ChallengeError, Challenges } from './challenge.js';
 import { Game } from './game.js';
 import { reportToCsv, Store } from './store.js';
 import { seedIfEmpty } from './seed.js';
@@ -22,6 +23,7 @@ const WEB_DIR = process.env.WEB_DIR ?? path.resolve(here, '../../web');
 const store = new Store(DATA_DIR);
 await store.init();
 await seedIfEmpty(store);
+const challenges = new Challenges(store);
 
 // ---------- auth ----------
 
@@ -169,6 +171,62 @@ admin.post(
   }),
 );
 
+// ---------- self-paced challenges ----------
+
+admin.get('/challenges', wrap(async (_req, res) => res.json(await challenges.list())));
+
+admin.post(
+  '/challenges',
+  wrap(async (req, res) => {
+    const quiz = await store.getQuiz(String(req.body?.quizId ?? ''));
+    if (!quiz) return res.status(404).json({ error: 'error.notFound' });
+    if (validateForPlay(quiz).length > 0) return res.status(400).json({ error: 'error.quizInvalid' });
+    const deadline = new Date(String(req.body?.deadline ?? ''));
+    if (Number.isNaN(deadline.getTime()) || deadline.getTime() < Date.now() + 60_000) {
+      return res.status(400).json({ error: 'error.badDeadline' });
+    }
+    const c = await challenges.create(quiz, deadline, req.body?.options ?? {});
+    res.status(201).json({ id: c.id, deadline: c.deadline });
+  }),
+);
+
+admin.post(
+  '/challenges/:id/close',
+  wrap(async (req, res) => {
+    await challenges.close(String(req.params.id));
+    res.status(204).end();
+  }),
+);
+
+admin.delete(
+  '/challenges/:id',
+  wrap(async (req, res) => {
+    await challenges.remove(String(req.params.id));
+    res.status(204).end();
+  }),
+);
+
+const pub = express.Router();
+pub.use(express.json({ limit: '20kb' }));
+const challengeRoute =
+  (fn: (req: Request) => Promise<unknown>) => (req: Request, res: Response) =>
+    fn(req)
+      .then((out) => res.json(out ?? { ok: true }))
+      .catch((e) => {
+        if (e instanceof ChallengeError) return res.status(400).json({ error: e.message });
+        if (e instanceof Error && e.message === 'Invalid id') return res.status(404).json({ error: 'error.notFound' });
+        console.error(e);
+        res.status(500).json({ error: 'error.generic' });
+      });
+pub.get('/challenge/:id', challengeRoute((req) => challenges.info(String(req.params.id))));
+pub.post('/challenge/:id/join', challengeRoute((req) => challenges.join(String(req.params.id), req.body?.name, req.body?.avatar)));
+pub.post('/challenge/:id/step', challengeRoute((req) => challenges.step(String(req.params.id), req.body?.token)));
+pub.post(
+  '/challenge/:id/answer',
+  challengeRoute((req) => challenges.answer(String(req.params.id), req.body?.token, req.body?.index, req.body?.answer)),
+);
+app.use('/api/play', pub);
+
 app.use('/api', admin);
 app.use('/uploads', express.static(store.uploadDir, { maxAge: '30d', immutable: true }));
 
@@ -206,13 +264,32 @@ const safeAck = (ack: unknown): AckFn => (typeof ack === 'function' ? (ack as Ac
 
 function cleanOptions(raw: unknown): GameOptions {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const pick = (k: keyof GameOptions) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_OPTIONS[k]);
+  const bool = (k: keyof GameOptions): boolean => (typeof o[k] === 'boolean' ? (o[k] as boolean) : (DEFAULT_OPTIONS[k] as boolean));
+  const teamCount = Number(o.teamCount);
   return {
-    shuffleAnswers: pick('shuffleAnswers'),
-    streakBonus: pick('streakBonus'),
-    showTextOnDevices: pick('showTextOnDevices'),
-    nicknameGenerator: pick('nicknameGenerator'),
+    shuffleAnswers: bool('shuffleAnswers'),
+    streakBonus: bool('streakBonus'),
+    showTextOnDevices: bool('showTextOnDevices'),
+    nicknameGenerator: bool('nicknameGenerator'),
+    wordFilter: bool('wordFilter'),
+    teamMode: bool('teamMode'),
+    teamCount: Number.isInteger(teamCount) ? Math.min(Math.max(teamCount, 2), TEAM_COUNT_MAX) : DEFAULT_OPTIONS.teamCount,
+    music: MUSIC.includes(o.music as MusicId) ? (o.music as MusicId) : DEFAULT_OPTIONS.music,
   };
+}
+
+// Simple brute-force protection for PIN guessing: max wrong PINs per IP per minute.
+const PIN_FAIL_LIMIT = 15;
+const pinFails = new Map<string, { count: number; reset: number }>();
+function pinBlocked(ip: string): boolean {
+  const e = pinFails.get(ip);
+  return !!e && e.reset > Date.now() && e.count >= PIN_FAIL_LIMIT;
+}
+function pinFailed(ip: string): void {
+  const now = Date.now();
+  const e = pinFails.get(ip);
+  if (!e || e.reset < now) pinFails.set(ip, { count: 1, reset: now + 60_000 });
+  else e.count++;
 }
 
 function attachGame(pin: string, quiz: Quiz, options: GameOptions): Game {
@@ -234,6 +311,7 @@ function attachGame(pin: string, quiz: Quiz, options: GameOptions): Game {
 io.on('connection', (socket: Socket) => {
   const data = socket.data as SocketData;
   const isAdmin = checkKey((socket.handshake.auth as Record<string, unknown> | undefined)?.adminKey);
+  const ip = String(socket.handshake.headers['x-forwarded-for'] ?? socket.handshake.address).split(',')[0].trim();
 
   const hostGame = (): Game | undefined => {
     if (!data.isHost || !data.pin) return undefined;
@@ -288,19 +366,33 @@ io.on('connection', (socket: Socket) => {
 
   socket.on('pin:check', (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
+    if (pinBlocked(ip)) return reply({ ok: false, error: 'error.tooManyTries' });
     const pin = String((payload as Record<string, unknown>)?.pin ?? '');
     const game = games.get(pin);
-    if (!game) return reply({ ok: false, error: 'error.noGame' });
+    if (!game) {
+      pinFailed(ip);
+      return reply({ ok: false, error: 'error.noGame' });
+    }
     if (game.locked) return reply({ ok: false, error: 'error.locked' });
-    reply({ ok: true, nicknameGenerator: game.options.nicknameGenerator });
+    reply({
+      ok: true,
+      nicknameGenerator: game.options.nicknameGenerator,
+      teamMode: game.options.teamMode,
+      teamCount: game.options.teamCount,
+      theme: game.quiz.theme,
+    });
   });
 
   socket.on('player:join', async (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
     const p = (payload ?? {}) as Record<string, unknown>;
+    if (pinBlocked(ip)) return reply({ ok: false, error: 'error.tooManyTries' });
     const game = games.get(String(p.pin ?? ''));
-    if (!game) return reply({ ok: false, error: 'error.noGame' });
-    const res = game.join(String(p.name ?? ''), typeof p.token === 'string' ? p.token : undefined);
+    if (!game) {
+      pinFailed(ip);
+      return reply({ ok: false, error: 'error.noGame' });
+    }
+    const res = game.join({ name: p.name, token: p.token, avatar: p.avatar, team: p.team });
     if (!res.ok) return reply(res);
     data.pin = game.pin;
     data.playerId = res.playerId;
@@ -315,6 +407,13 @@ io.on('connection', (socket: Socket) => {
     if (!game || !data.playerId) return reply({ ok: false, error: 'error.notInGame' });
     const p = (payload ?? {}) as Record<string, unknown>;
     reply(game.answer(data.playerId, Number(p.questionIndex), p.answer as never));
+  });
+
+  socket.on('player:vote', (payload: unknown, ack: unknown) => {
+    const reply = safeAck(ack);
+    const game = data.pin ? games.get(data.pin) : undefined;
+    if (!game || !data.playerId) return reply({ ok: false, error: 'error.notInGame' });
+    reply(game.vote(data.playerId, (payload as Record<string, unknown>)?.ids));
   });
 
   socket.on('player:leave', () => {
