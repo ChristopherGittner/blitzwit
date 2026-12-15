@@ -125,8 +125,14 @@ const SAMPLES = [
   },
 ];
 
-export async function seedIfEmpty(store: Store): Promise<void> {
-  if ((await store.quizCount()) > 0) return;
-  // Save in reverse so the newest-first library lists them in this order.
-  for (const s of [...SAMPLES].reverse()) await store.saveQuiz(sanitizeQuiz(s));
+/** Add the sample quizzes (shared with all hosts) for a fresh instance. */
+export function seedSamples(store: Store, ownerId: string): void {
+  if (store.quizCount() > 0) return;
+  // Save in reverse with increasing timestamps so the newest-first library lists them in this order.
+  const base = Date.now();
+  [...SAMPLES].reverse().forEach((s, i) => {
+    const quiz = sanitizeQuiz(s);
+    quiz.updatedAt = new Date(base + i).toISOString();
+    store.saveQuiz({ ...quiz, ownerId, shared: true });
+  });
 }

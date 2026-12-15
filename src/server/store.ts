@@ -1,51 +1,293 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { Challenge, Quiz, QuizSummary, Report, ReportSummary } from '../shared/types.js';
+import { randomId } from '../shared/quiz.js';
+import type {
+  ApiTokenInfo,
+  Challenge,
+  Quiz,
+  QuizSummary,
+  Report,
+  ReportSummary,
+  Role,
+  User,
+} from '../shared/types.js';
 
-/** Simple JSON-file storage. One file per quiz / report, so a backup is a folder copy. */
+const SESSION_DAYS = 30;
+
+interface UserRow {
+  id: string;
+  username: string;
+  display_name: string;
+  role: Role;
+  disabled: number;
+  created_at: string;
+  password_hash: string;
+}
+
+const toUser = (r: UserRow): User => ({
+  id: r.id,
+  username: r.username,
+  displayName: r.display_name,
+  role: r.role,
+  disabled: !!r.disabled,
+  createdAt: r.created_at,
+});
+
+export function hashPassword(pw: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(pw, salt, 32);
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+export function verifyPassword(pw: string, stored: string): boolean {
+  const [alg, saltHex, hashHex] = stored.split('$');
+  if (alg !== 'scrypt' || !saltHex || !hashHex) return false;
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = scryptSync(pw, Buffer.from(saltHex, 'hex'), expected.length);
+  return timingSafeEqual(actual, expected);
+}
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const DUMMY_HASH = hashPassword('timing-equaliser');
+
+export class StoreError extends Error {}
+
+/**
+ * SQLite storage (Node's built-in node:sqlite, no native dependency).
+ * Quizzes, reports and challenges are JSON documents with indexed metadata columns;
+ * uploaded images stay as files next to the database.
+ */
 export class Store {
-  readonly quizDir: string;
-  readonly reportDir: string;
   readonly uploadDir: string;
-  readonly challengeDir: string;
+  readonly dbPath: string;
+  private db!: DatabaseSync;
 
   constructor(readonly dataDir: string) {
-    this.challengeDir = path.join(dataDir, 'challenges');
-    this.quizDir = path.join(dataDir, 'quizzes');
-    this.reportDir = path.join(dataDir, 'reports');
     this.uploadDir = path.join(dataDir, 'uploads');
+    this.dbPath = path.join(dataDir, 'blitzwit.db');
   }
 
   async init(): Promise<void> {
-    await Promise.all([this.quizDir, this.reportDir, this.uploadDir, this.challengeDir].map((d) => fs.mkdir(d, { recursive: true })));
+    await fs.mkdir(this.uploadDir, { recursive: true });
+    this.db = new DatabaseSync(this.dbPath);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'host')),
+        disabled INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS api_tokens (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_used TEXT
+      );
+      CREATE TABLE IF NOT EXISTS quizzes (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        shared INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS reports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        kind TEXT NOT NULL,
+        played_at TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS challenges (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS quizzes_owner ON quizzes(owner_id);
+      CREATE INDEX IF NOT EXISTS reports_owner ON reports(owner_id);
+      CREATE INDEX IF NOT EXISTS challenges_owner ON challenges(owner_id);
+    `);
+    this.db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '1')`).run();
   }
 
-  private static safeId(id: string): string {
-    if (!/^[a-z0-9]{4,40}$/i.test(id)) throw new Error('Invalid id');
-    return id;
+  close(): void {
+    this.db.close();
   }
 
-  private async readJson<T>(file: string): Promise<T | undefined> {
+  private tx<T>(fn: () => T): T {
+    this.db.exec('BEGIN');
     try {
-      return JSON.parse(await fs.readFile(file, 'utf8')) as T;
+      const out = fn();
+      this.db.exec('COMMIT');
+      return out;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      this.db.exec('ROLLBACK');
       throw e;
     }
   }
 
-  private async writeJson(file: string, data: unknown): Promise<void> {
-    const tmp = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(data, null, 2));
-    await fs.rename(tmp, file);
+  // ---------- users ----------
+
+  userCount(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
   }
 
-  async listQuizzes(): Promise<QuizSummary[]> {
-    const files = (await fs.readdir(this.quizDir)).filter((f) => f.endsWith('.json'));
-    const quizzes = await Promise.all(files.map((f) => this.readJson<Quiz>(path.join(this.quizDir, f))));
-    return quizzes
-      .filter((q): q is Quiz => !!q)
-      .map((q) => ({
+  createUser(username: string, password: string, role: Role, displayName?: string): User {
+    const name = String(username ?? '').trim();
+    if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(name)) throw new StoreError('error.badUsername');
+    if (typeof password !== 'string' || password.length < 8) throw new StoreError('error.weakPassword');
+    if (this.db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) throw new StoreError('error.userExists');
+    const id = randomId(12);
+    const display = String(displayName ?? name).trim().slice(0, 40) || name;
+    this.db
+      .prepare('INSERT INTO users (id, username, display_name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, name, display, hashPassword(password), role, new Date().toISOString());
+    return this.getUser(id)!;
+  }
+
+  getUser(id: string): User | undefined {
+    const r = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
+    return r ? toUser(r) : undefined;
+  }
+
+  listUsers(): User[] {
+    return (this.db.prepare('SELECT * FROM users ORDER BY username').all() as unknown as UserRow[]).map(toUser);
+  }
+
+  verifyLogin(username: string, password: string): User | undefined {
+    const r = this.db.prepare('SELECT * FROM users WHERE username = ?').get(String(username ?? '').trim()) as UserRow | undefined;
+    if (!r) {
+      verifyPassword(String(password), DUMMY_HASH);
+      return undefined;
+    }
+    if (r.disabled || !verifyPassword(String(password), r.password_hash)) return undefined;
+    return toUser(r);
+  }
+
+  updateUser(id: string, patch: { displayName?: string; role?: Role; disabled?: boolean; password?: string }): User {
+    const u = this.getUser(id);
+    if (!u) throw new StoreError('error.notFound');
+    const demoting = (patch.role && patch.role !== 'admin') || patch.disabled === true;
+    if (u.role === 'admin' && demoting && this.activeAdminCount() <= 1) throw new StoreError('error.lastAdmin');
+    if (patch.password !== undefined && (typeof patch.password !== 'string' || patch.password.length < 8)) {
+      throw new StoreError('error.weakPassword');
+    }
+    this.tx(() => {
+      if (patch.displayName !== undefined) {
+        this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(String(patch.displayName).trim().slice(0, 40) || u.username, id);
+      }
+      if (patch.role === 'admin' || patch.role === 'host') this.db.prepare('UPDATE users SET role = ? WHERE id = ?').run(patch.role, id);
+      if (patch.disabled !== undefined) {
+        this.db.prepare('UPDATE users SET disabled = ? WHERE id = ?').run(patch.disabled ? 1 : 0, id);
+        if (patch.disabled) this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+      }
+      if (patch.password !== undefined) {
+        this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(patch.password), id);
+        this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+      }
+    });
+    return this.getUser(id)!;
+  }
+
+  /** Delete a user; their quizzes, reports and challenges go to `transferTo`. */
+  deleteUser(id: string, transferTo: string): void {
+    const u = this.getUser(id);
+    if (!u) return;
+    if (u.role === 'admin' && this.activeAdminCount() <= 1) throw new StoreError('error.lastAdmin');
+    this.tx(() => {
+      for (const table of ['quizzes', 'reports', 'challenges']) {
+        this.db.prepare(`UPDATE ${table} SET owner_id = ? WHERE owner_id = ?`).run(transferTo, id);
+      }
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    });
+  }
+
+  private activeAdminCount(): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0`).get() as { n: number }).n;
+  }
+
+  // ---------- sessions & API tokens ----------
+
+  createSession(userId: string): string {
+    const token = randomBytes(32).toString('base64url');
+    this.db
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(sha256(token), userId, Date.now() + SESSION_DAYS * 86400_000);
+    this.db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+    return token;
+  }
+
+  deleteSession(token: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
+  }
+
+  /** Resolve a session token or an API token ("bw_…") to an active user. */
+  userForToken(token: unknown): User | undefined {
+    if (typeof token !== 'string' || !token) return undefined;
+    let row: UserRow | undefined;
+    if (token.startsWith('bw_')) {
+      row = this.db
+        .prepare('SELECT u.* FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?')
+        .get(sha256(token)) as UserRow | undefined;
+      if (row) this.db.prepare('UPDATE api_tokens SET last_used = ? WHERE token_hash = ?').run(new Date().toISOString(), sha256(token));
+    } else {
+      row = this.db
+        .prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
+        .get(sha256(token), Date.now()) as UserRow | undefined;
+    }
+    if (!row || row.disabled) return undefined;
+    return toUser(row);
+  }
+
+  createApiToken(userId: string, name: string): { token: string; info: ApiTokenInfo } {
+    const token = `bw_${randomBytes(24).toString('base64url')}`;
+    const info: ApiTokenInfo = { id: randomId(10), name: String(name ?? '').trim().slice(0, 60) || 'token', createdAt: new Date().toISOString() };
+    this.db
+      .prepare('INSERT INTO api_tokens (id, user_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(info.id, userId, info.name, sha256(token), info.createdAt);
+    return { token, info };
+  }
+
+  listApiTokens(userId: string): ApiTokenInfo[] {
+    const rows = this.db
+      .prepare('SELECT id, name, created_at, last_used FROM api_tokens WHERE user_id = ? ORDER BY created_at')
+      .all(userId) as { id: string; name: string; created_at: string; last_used: string | null }[];
+    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at, lastUsed: r.last_used ?? undefined }));
+  }
+
+  deleteApiToken(userId: string, id: string): void {
+    this.db.prepare('DELETE FROM api_tokens WHERE id = ? AND user_id = ?').run(id, userId);
+  }
+
+  // ---------- quizzes ----------
+
+  /** Own quizzes, quizzes shared with all hosts, and (for admins) everything. */
+  listQuizzes(user: User): QuizSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT q.data, q.owner_id, q.shared, u.display_name AS owner_name FROM quizzes q LEFT JOIN users u ON u.id = q.owner_id
+         WHERE q.owner_id = ? OR q.shared = 1 OR ? = 'admin' ORDER BY q.updated_at DESC`,
+      )
+      .all(user.id, user.role) as { data: string; owner_id: string | null; shared: number; owner_name: string | null }[];
+    return rows.map((r) => {
+      const q = JSON.parse(r.data) as Quiz;
+      return {
         id: q.id,
         title: q.title,
         description: q.description,
@@ -53,62 +295,70 @@ export class Store {
         theme: q.theme ?? 'lagoon',
         questionCount: q.questions.length,
         updatedAt: q.updatedAt,
-      }))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        ownerName: r.owner_name ?? '–',
+        mine: r.owner_id === user.id,
+        shared: !!r.shared,
+      };
+    });
   }
 
-  getQuiz(id: string): Promise<Quiz | undefined> {
-    return this.readJson<Quiz>(path.join(this.quizDir, `${Store.safeId(id)}.json`));
+  getQuiz(id: string): Quiz | undefined {
+    const r = this.db.prepare('SELECT data, owner_id, shared FROM quizzes WHERE id = ?').get(id) as
+      | { data: string; owner_id: string | null; shared: number }
+      | undefined;
+    if (!r) return undefined;
+    return { ...(JSON.parse(r.data) as Quiz), ownerId: r.owner_id ?? undefined, shared: !!r.shared };
   }
 
-  saveQuiz(quiz: Quiz): Promise<void> {
-    return this.writeJson(path.join(this.quizDir, `${Store.safeId(quiz.id)}.json`), quiz);
+  saveQuiz(quiz: Quiz): void {
+    const { ownerId, shared, ...doc } = quiz;
+    this.db
+      .prepare(
+        `INSERT INTO quizzes (id, owner_id, title, shared, updated_at, data) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, shared = excluded.shared,
+           updated_at = excluded.updated_at, data = excluded.data`,
+      )
+      .run(quiz.id, ownerId ?? null, quiz.title, shared ? 1 : 0, quiz.updatedAt, JSON.stringify(doc));
   }
 
-  async deleteQuiz(id: string): Promise<void> {
-    await fs.rm(path.join(this.quizDir, `${Store.safeId(id)}.json`), { force: true });
+  deleteQuiz(id: string): void {
+    this.db.prepare('DELETE FROM quizzes WHERE id = ?').run(id);
   }
 
-  async quizCount(): Promise<number> {
-    return (await fs.readdir(this.quizDir)).filter((f) => f.endsWith('.json')).length;
+  quizCount(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM quizzes').get() as { n: number }).n;
   }
 
-  saveReport(report: Report): Promise<void> {
-    return this.writeJson(path.join(this.reportDir, `${Store.safeId(report.id)}.json`), report);
+  // ---------- reports ----------
+
+  saveReport(report: Report): void {
+    const { ownerId, ...doc } = report;
+    this.db
+      .prepare(
+        `INSERT INTO reports (id, owner_id, kind, played_at, data) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+      )
+      .run(report.id, ownerId ?? null, report.kind ?? 'live', report.playedAt, JSON.stringify(doc));
   }
 
-  getReport(id: string): Promise<Report | undefined> {
-    return this.readJson<Report>(path.join(this.reportDir, `${Store.safeId(id)}.json`));
+  getReport(id: string): Report | undefined {
+    const r = this.db.prepare('SELECT data, owner_id FROM reports WHERE id = ?').get(id) as
+      | { data: string; owner_id: string | null }
+      | undefined;
+    return r ? { ...(JSON.parse(r.data) as Report), ownerId: r.owner_id ?? undefined } : undefined;
   }
 
-  async deleteReport(id: string): Promise<void> {
-    await fs.rm(path.join(this.reportDir, `${Store.safeId(id)}.json`), { force: true });
+  deleteReport(id: string): void {
+    this.db.prepare('DELETE FROM reports WHERE id = ?').run(id);
   }
 
-  saveChallenge(c: Challenge): Promise<void> {
-    return this.writeJson(path.join(this.challengeDir, `${Store.safeId(c.id)}.json`), c);
-  }
-
-  getChallenge(id: string): Promise<Challenge | undefined> {
-    return this.readJson<Challenge>(path.join(this.challengeDir, `${Store.safeId(id)}.json`));
-  }
-
-  async deleteChallenge(id: string): Promise<void> {
-    await fs.rm(path.join(this.challengeDir, `${Store.safeId(id)}.json`), { force: true });
-  }
-
-  async listChallenges(): Promise<Challenge[]> {
-    const files = (await fs.readdir(this.challengeDir)).filter((f) => f.endsWith('.json'));
-    const all = await Promise.all(files.map((f) => this.readJson<Challenge>(path.join(this.challengeDir, f))));
-    return all.filter((c): c is Challenge => !!c);
-  }
-
-  async listReports(): Promise<ReportSummary[]> {
-    const files = (await fs.readdir(this.reportDir)).filter((f) => f.endsWith('.json'));
-    const reports = await Promise.all(files.map((f) => this.readJson<Report>(path.join(this.reportDir, f))));
-    return reports
-      .filter((r): r is Report => !!r)
-      .map((r) => ({
+  listReports(user: User): ReportSummary[] {
+    const rows = this.db
+      .prepare(`SELECT data FROM reports WHERE owner_id = ? OR ? = 'admin' ORDER BY played_at DESC`)
+      .all(user.id, user.role) as { data: string }[];
+    return rows.map((row) => {
+      const r = JSON.parse(row.data) as Report;
+      return {
         id: r.id,
         kind: r.kind ?? 'live',
         deadline: r.deadline,
@@ -116,10 +366,44 @@ export class Store {
         playedAt: r.playedAt,
         playerCount: r.players.length,
         questionCount: r.questions.length,
-      }))
-      .sort((a, b) => b.playedAt.localeCompare(a.playedAt));
+      };
+    });
+  }
+
+  // ---------- challenges ----------
+
+  saveChallenge(c: Challenge): void {
+    const { ownerId, ...doc } = c;
+    this.db
+      .prepare(
+        `INSERT INTO challenges (id, owner_id, created_at, data) VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+      )
+      .run(c.id, ownerId ?? null, c.createdAt, JSON.stringify(doc));
+  }
+
+  getChallenge(id: string): Challenge | undefined {
+    const r = this.db.prepare('SELECT data, owner_id FROM challenges WHERE id = ?').get(id) as
+      | { data: string; owner_id: string | null }
+      | undefined;
+    return r ? { ...(JSON.parse(r.data) as Challenge), ownerId: r.owner_id ?? undefined } : undefined;
+  }
+
+  deleteChallenge(id: string): void {
+    this.db.prepare('DELETE FROM challenges WHERE id = ?').run(id);
+  }
+
+  listChallenges(user: User): Challenge[] {
+    const rows = this.db
+      .prepare(`SELECT data, owner_id FROM challenges WHERE owner_id = ? OR ? = 'admin' ORDER BY created_at DESC`)
+      .all(user.id, user.role) as { data: string; owner_id: string | null }[];
+    return rows.map((r) => ({ ...(JSON.parse(r.data) as Challenge), ownerId: r.owner_id ?? undefined }));
   }
 }
+
+/** Who may change / see a stored object. */
+export const canEdit = (user: User, ownerId: string | undefined) => user.role === 'admin' || ownerId === user.id;
+export const canView = (user: User, ownerId: string | undefined, shared?: boolean) => canEdit(user, ownerId) || !!shared;
 
 /** CSV with a UTF-8 BOM and semicolons, which Excel opens correctly in both EN and DE locales. */
 export function reportToCsv(r: Report): string {

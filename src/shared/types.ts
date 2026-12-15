@@ -100,6 +100,9 @@ export interface Quiz {
   questions: Question[];
   createdAt: string;
   updatedAt: string;
+  /** Server-managed. */
+  ownerId?: string;
+  shared?: boolean;
 }
 
 export interface QuizSummary {
@@ -110,6 +113,9 @@ export interface QuizSummary {
   theme: ThemeId;
   questionCount: number;
   updatedAt: string;
+  ownerName: string;
+  mine: boolean;
+  shared: boolean;
 }
 
 /** What a player submits. */
@@ -334,6 +340,7 @@ export interface Report {
     answers: ReportAnswer[];
   }[];
   teams?: TeamEntry[];
+  ownerId?: string;
 }
 
 /** Self-paced challenge (assignment) that players do on their own via a link. */
@@ -346,6 +353,7 @@ export interface Challenge {
   /** display index -> original index per question (same for every player). */
   shuffles: number[][];
   players: ChallengePlayer[];
+  ownerId?: string;
 }
 
 export interface ChallengePlayer {
@@ -404,9 +412,28 @@ export interface ChallengeInfo {
   open: boolean;
 }
 
+export type Role = 'admin' | 'host';
+
+export interface User {
+  id: string;
+  username: string;
+  displayName: string;
+  role: Role;
+  disabled: boolean;
+  createdAt: string;
+}
+
+export interface ApiTokenInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsed?: string;
+}
+
 export interface AppConfig {
   name: string;
-  requiresAuth: boolean;
+  /** No users exist yet: the first visitor creates the admin account. */
+  needsSetup: boolean;
   version: string;
 }
 

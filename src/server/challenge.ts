@@ -14,9 +14,10 @@ import {
   type Question,
   type Quiz,
   type Report,
+  type User,
 } from '../shared/types.js';
 import { cleanName, shuffle, shuffleNotIdentity, validAnswerShape } from './game.js';
-import type { Store } from './store.js';
+import { canEdit, type Store } from './store.js';
 
 /** Grace period for network latency when enforcing time limits. */
 const GRACE_MS = 2500;
@@ -38,7 +39,7 @@ export class Challenges {
   private async load(id: string): Promise<Challenge> {
     const cached = this.cache.get(id);
     if (cached) return cached;
-    const c = await this.store.getChallenge(id);
+    const c = this.store.getChallenge(id);
     if (!c) throw new ChallengeError('error.notFound');
     this.cache.set(id, c);
     return c;
@@ -55,11 +56,11 @@ export class Challenges {
   }
 
   private async persist(c: Challenge): Promise<void> {
-    await this.store.saveChallenge(c);
-    await this.store.saveReport(toReport(c));
+    this.store.saveChallenge(c);
+    this.store.saveReport(toReport(c));
   }
 
-  async create(quiz: Quiz, deadline: Date, opts: Partial<Challenge['options']>): Promise<Challenge> {
+  async create(quiz: Quiz, deadline: Date, opts: Partial<Challenge['options']>, ownerId: string): Promise<Challenge> {
     const questions = quiz.questions.map(playableQuestion);
     const c: Challenge = {
       id: randomId(12),
@@ -78,14 +79,15 @@ export class Challenges {
         return ids;
       }),
       players: [],
+      ownerId,
     };
     this.cache.set(c.id, c);
     await this.persist(c);
     return c;
   }
 
-  async list(): Promise<ChallengeSummary[]> {
-    const all = await this.store.listChallenges();
+  async list(user: User): Promise<ChallengeSummary[]> {
+    const all = this.store.listChallenges(user);
     return all
       .map((c) => this.cache.get(c.id) ?? c)
       .map((c) => ({
@@ -100,13 +102,21 @@ export class Challenges {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async remove(id: string): Promise<void> {
-    this.cache.delete(id);
-    await this.store.deleteChallenge(id);
-    await this.store.deleteReport(id);
+  /** Throws unless the user may manage this challenge. */
+  async assertOwner(id: string, user: User): Promise<void> {
+    const c = await this.load(id);
+    if (!canEdit(user, c.ownerId)) throw new ChallengeError('error.forbidden');
   }
 
-  async close(id: string): Promise<void> {
+  async remove(id: string, user: User): Promise<void> {
+    await this.assertOwner(id, user);
+    this.cache.delete(id);
+    this.store.deleteChallenge(id);
+    this.store.deleteReport(id);
+  }
+
+  async close(id: string, user: User): Promise<void> {
+    await this.assertOwner(id, user);
     await this.withLock(id, async () => {
       const c = await this.load(id);
       c.deadline = new Date().toISOString();
@@ -326,6 +336,7 @@ export function toReport(c: Challenge): Report {
   return {
     id: c.id,
     kind: 'challenge',
+    ownerId: c.ownerId,
     quizId: c.quiz.id,
     quizTitle: c.quiz.title,
     playedAt: c.createdAt,
