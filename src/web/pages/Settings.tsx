@@ -1,0 +1,271 @@
+import { useEffect, useState } from 'react';
+import type { AuthSettings, SmtpSettings, SsoProvider } from '../../shared/types';
+import { api } from '../api';
+import { LangSwitch, Logo } from '../components';
+import { useI18n } from '../i18n';
+import { UserMenu, useUser } from './Login';
+
+const EMPTY_SMTP: SmtpSettings = { host: '', port: 587, security: 'starttls', user: '', password: '', from: '' };
+
+/** Common OIDC issuers, to save typing. Others work too. */
+const PRESETS: { name: string; issuer: string }[] = [
+  { name: 'Google', issuer: 'https://accounts.google.com' },
+  { name: 'Microsoft', issuer: 'https://login.microsoftonline.com/common/v2.0' },
+  { name: 'Authentik', issuer: 'https://auth.example.com/application/o/blitzwit/' },
+  { name: 'Keycloak', issuer: 'https://sso.example.com/realms/main' },
+];
+
+const newProvider = (): SsoProvider => ({
+  id: '',
+  name: '',
+  issuer: '',
+  clientId: '',
+  clientSecret: '',
+  autoCreate: false,
+  allowedDomains: [],
+  enabled: true,
+});
+
+export function Settings() {
+  const { t, lang } = useI18n();
+  const { user } = useUser();
+  const [s, setS] = useState<AuthSettings>();
+  const [smtpOn, setSmtpOn] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [testTo, setTestTo] = useState(user.email ?? '');
+  const [testMsg, setTestMsg] = useState('');
+  const [callback, setCallback] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .adminSettings()
+      .then((x) => {
+        setS(x);
+        setSmtpOn(!!x.smtp);
+      })
+      .catch((e) => setMsg(e.message));
+    void api.ssoCallbackUrl().then((r) => setCallback(r.url));
+  }, []);
+
+  if (!s) return <div className="center-screen">{msg ? t(msg) : t('common.loading')}</div>;
+
+  const smtp = s.smtp ?? EMPTY_SMTP;
+  const set = (patch: Partial<AuthSettings>) => {
+    setS({ ...s, ...patch });
+    setMsg('');
+  };
+  const setSmtp = (patch: Partial<SmtpSettings>) => set({ smtp: { ...smtp, ...patch } });
+  const setSso = (i: number, patch: Partial<SsoProvider>) => set({ sso: s.sso.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const saved = await api.saveAdminSettings({ ...s, smtp: smtpOn ? smtp : null });
+      setS(saved);
+      setSmtpOn(!!saved.smtp);
+      setMsg('common.saved');
+      return true;
+    } catch (e) {
+      setMsg((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const test = async () => {
+    setTestMsg('');
+    if (!(await save())) return;
+    try {
+      await api.testEmail(testTo, lang);
+      setTestMsg('settings.testSent');
+    } catch (e) {
+      setTestMsg((e as Error).message);
+    }
+  };
+
+  const mailReady = smtpOn && !!smtp.host && !!smtp.from;
+  const toggle = (checked: boolean, onChange: (v: boolean) => void, label: string, disabled = false) => (
+    <label className={`switch-row ${disabled ? 'disabled' : ''}`}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="switch" />
+      {label}
+    </label>
+  );
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <a href="#/">
+          <Logo size={40} />
+        </a>
+        <div className="row">
+          <a className="btn" href="#/host">
+            ← {t('lib.title')}
+          </a>
+          <UserMenu />
+          <LangSwitch />
+        </div>
+      </header>
+      <div className="row space">
+        <h1>⚙️ {t('settings.title')}</h1>
+        <div className="row">
+          {msg && <span className={msg === 'common.saved' ? 'ok-text' : 'error'}>{t(msg)}</span>}
+          <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+            💾 {t('common.save')}
+          </button>
+        </div>
+      </div>
+
+      <section className="card stack left settings-section">
+        <h3>✉️ {t('settings.smtp')}</h3>
+        <p className="muted">{t('settings.smtpIntro')}</p>
+        {toggle(smtpOn, setSmtpOn, t('settings.smtpOn'))}
+        {smtpOn && (
+          <div className="form-grid">
+            <label className="field">
+              {t('settings.host')}
+              <input className="input" placeholder="smtp.example.com" value={smtp.host} onChange={(e) => setSmtp({ host: e.target.value })} />
+            </label>
+            <label className="field">
+              {t('settings.security')}
+              <select
+                className="input"
+                value={smtp.security}
+                onChange={(e) => {
+                  const security = e.target.value as SmtpSettings['security'];
+                  setSmtp({ security, port: security === 'tls' ? 465 : security === 'starttls' ? 587 : 25 });
+                }}
+              >
+                <option value="starttls">STARTTLS</option>
+                <option value="tls">SSL/TLS</option>
+                <option value="none">{t('settings.noEncryption')}</option>
+              </select>
+            </label>
+            <label className="field">
+              {t('settings.port')}
+              <input className="input" type="number" value={smtp.port} onChange={(e) => setSmtp({ port: Number(e.target.value) })} />
+            </label>
+            <label className="field">
+              {t('login.username')}
+              <input className="input" autoComplete="off" value={smtp.user} onChange={(e) => setSmtp({ user: e.target.value })} />
+            </label>
+            <label className="field">
+              {t('login.password')}
+              <input
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                placeholder={smtp.passwordSet ? t('settings.secretKept') : ''}
+                value={smtp.password ?? ''}
+                onChange={(e) => setSmtp({ password: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              {t('settings.from')}
+              <input className="input" placeholder="Blitzwit <quiz@example.com>" value={smtp.from} onChange={(e) => setSmtp({ from: e.target.value })} />
+            </label>
+          </div>
+        )}
+        {smtpOn && (
+          <div className="row wrap">
+            <input className="input" type="email" placeholder={t('auth.email')} value={testTo} onChange={(e) => setTestTo(e.target.value)} />
+            <button className="btn" disabled={!mailReady || !testTo || busy} onClick={() => void test()}>
+              📨 {t('settings.sendTest')}
+            </button>
+            {testMsg && <span className={testMsg.startsWith('error') ? 'error' : 'ok-text'}>{t(testMsg)}</span>}
+          </div>
+        )}
+      </section>
+
+      <section className="card stack left settings-section">
+        <h3>📝 {t('settings.signup')}</h3>
+        {toggle(s.emailSignup && mailReady, (v) => set({ emailSignup: v }), t('settings.emailSignup'), !mailReady)}
+        {!mailReady && <p className="muted small">{t('settings.needsSmtp')}</p>}
+        <label className="field">
+          {t('settings.signupDomains')}
+          <input
+            className="input"
+            placeholder="example.com, school.de"
+            value={s.signupDomains.join(', ')}
+            onChange={(e) => set({ signupDomains: e.target.value.split(/[\s,;]+/).filter(Boolean) })}
+          />
+          <span className="muted small">{t('settings.domainsHint')}</span>
+        </label>
+        {toggle(s.requireApproval, (v) => set({ requireApproval: v }), t('settings.requireApproval'))}
+        <p className="muted small">{t('settings.requireApprovalHint')}</p>
+        {toggle(s.passkeys, (v) => set({ passkeys: v }), t('settings.passkeys'))}
+        <p className="muted small">{t('settings.passkeysHint')}</p>
+      </section>
+
+      <section className="card stack left settings-section">
+        <h3>🌐 {t('settings.sso')}</h3>
+        <p className="muted">{t('settings.ssoIntro')}</p>
+        <label className="field">
+          {t('settings.callbackUrl')}
+          <code className="token">{callback}</code>
+        </label>
+        {s.sso.map((p, i) => (
+          <div key={i} className="sso-box stack left">
+            <div className="row space">
+              <strong>{p.name || t('settings.newProvider')}</strong>
+              <div className="row">
+                {toggle(p.enabled, (v) => setSso(i, { enabled: v }), t('settings.enabled'))}
+                <button className="btn btn-danger" title={t('common.delete')} onClick={() => set({ sso: s.sso.filter((_, j) => j !== i) })}>
+                  🗑
+                </button>
+              </div>
+            </div>
+            <div className="row wrap small">
+              {PRESETS.map((pr) => (
+                <button key={pr.name} className="btn small" onClick={() => setSso(i, { name: p.name || pr.name, issuer: pr.issuer })}>
+                  {pr.name}
+                </button>
+              ))}
+            </div>
+            <div className="form-grid">
+              <label className="field">
+                {t('settings.buttonName')}
+                <input className="input" placeholder="Google" value={p.name} onChange={(e) => setSso(i, { name: e.target.value })} />
+              </label>
+              <label className="field">
+                {t('settings.issuer')}
+                <input className="input" placeholder="https://accounts.google.com" value={p.issuer} onChange={(e) => setSso(i, { issuer: e.target.value })} />
+              </label>
+              <label className="field">
+                Client ID
+                <input className="input" autoComplete="off" value={p.clientId} onChange={(e) => setSso(i, { clientId: e.target.value })} />
+              </label>
+              <label className="field">
+                Client Secret
+                <input
+                  className="input"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={p.clientSecretSet ? t('settings.secretKept') : ''}
+                  value={p.clientSecret ?? ''}
+                  onChange={(e) => setSso(i, { clientSecret: e.target.value })}
+                />
+              </label>
+              <label className="field">
+                {t('settings.ssoDomains')}
+                <input
+                  className="input"
+                  placeholder="example.com"
+                  value={p.allowedDomains.join(', ')}
+                  onChange={(e) => setSso(i, { allowedDomains: e.target.value.split(/[\s,;]+/).filter(Boolean) })}
+                />
+              </label>
+            </div>
+            {toggle(p.autoCreate, (v) => setSso(i, { autoCreate: v }), t('settings.autoCreate'))}
+            <p className="muted small">{t('settings.autoCreateHint')}</p>
+          </div>
+        ))}
+        <button className="btn" onClick={() => set({ sso: [...s.sso, newProvider()] })}>
+          ＋ {t('settings.addProvider')}
+        </button>
+      </section>
+    </div>
+  );
+}

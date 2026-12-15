@@ -3,6 +3,9 @@ import type {
   Answer,
   ApiTokenInfo,
   AppConfig,
+  AuthSettings,
+  IdentityInfo,
+  PasskeyInfo,
   ChallengeFeedback,
   ChallengeInfo,
   ChallengeStep,
@@ -23,7 +26,9 @@ export const session = {
 };
 
 export type EditableQuiz = Quiz & { readOnly?: boolean; ownerName?: string };
-type Login = { token: string; user: User };
+export type Login = { token: string; user: User };
+/** Verify/reset links sign you in, unless the account still waits for an admin. */
+export type MaybeLogin = Login | { awaitingApproval: true } | { ok: true };
 
 export class ApiError extends Error {
   constructor(
@@ -65,6 +70,27 @@ export const api = {
     req<Login>('POST', '/api/setup', { username, password, displayName }),
   login: (username: string, password: string) => req<Login>('POST', '/api/login', { username, password }),
   logout: () => req<void>('POST', '/api/logout'),
+  register: (r: { email: string; username: string; password: string; displayName: string; lang: string; website: string; fillMs: number }) =>
+    req<{ ok: true }>('POST', '/api/auth/register', r),
+  resendVerification: (email: string, lang: string) => req<void>('POST', '/api/auth/resend', { email, lang }),
+  verifyEmail: (token: string) => req<MaybeLogin>('POST', '/api/auth/verify-email', { token }),
+  forgotPassword: (email: string, lang: string) => req<void>('POST', '/api/auth/forgot', { email, lang }),
+  resetPassword: (token: string, password: string) => req<MaybeLogin>('POST', '/api/auth/reset', { token, password }),
+  passkeyLoginOptions: () => req<{ flowId: string; options: unknown }>('POST', '/api/auth/passkey/options'),
+  passkeyLogin: (flowId: string, response: unknown) => req<Login>('POST', '/api/auth/passkey/verify', { flowId, response }),
+  ssoExchange: (code: string) => req<Login>('POST', '/api/auth/sso/exchange', { code }),
+  setEmail: (email: string, lang: string) => req<User>('POST', '/api/me/email', { email, lang }),
+  passkeys: () => req<PasskeyInfo[]>('GET', '/api/me/passkeys'),
+  passkeyRegisterOptions: () => req<unknown>('POST', '/api/me/passkeys/options'),
+  addPasskey: (response: unknown, name: string) => req<PasskeyInfo>('POST', '/api/me/passkeys', { response, name }),
+  deletePasskey: (id: string) => req<void>('DELETE', `/api/me/passkeys/${encodeURIComponent(id)}`),
+  identities: () => req<IdentityInfo[]>('GET', '/api/me/identities'),
+  linkIdentity: (provider: string) => req<{ url: string }>('POST', `/api/me/identities/${provider}/link`),
+  unlinkIdentity: (provider: string) => req<void>('DELETE', `/api/me/identities/${provider}`),
+  adminSettings: () => req<AuthSettings>('GET', '/api/admin/settings'),
+  saveAdminSettings: (s: AuthSettings) => req<AuthSettings>('PUT', '/api/admin/settings', s),
+  testEmail: (to: string, lang: string) => req<{ ok: true }>('POST', '/api/admin/settings/test-email', { to, lang }),
+  ssoCallbackUrl: () => req<{ url: string }>('GET', '/api/admin/sso-callback-url'),
   me: () => req<User>('GET', '/api/me'),
   updateMe: (patch: { displayName?: string; password?: string; currentPassword?: string }) =>
     req<{ user: User; token?: string }>('PATCH', '/api/me', patch),
@@ -72,8 +98,8 @@ export const api = {
   createToken: (name: string) => req<{ token: string; info: ApiTokenInfo }>('POST', '/api/me/tokens', { name }),
   deleteToken: (id: string) => req<void>('DELETE', `/api/me/tokens/${id}`),
   users: () => req<User[]>('GET', '/api/users'),
-  createUser: (u: { username: string; password: string; displayName: string; role: Role }) => req<User>('POST', '/api/users', u),
-  updateUser: (id: string, patch: { displayName?: string; role?: Role; disabled?: boolean; password?: string }) =>
+  createUser: (u: { username: string; password: string; displayName: string; role: Role; email?: string }) => req<User>('POST', '/api/users', u),
+  updateUser: (id: string, patch: { displayName?: string; role?: Role; disabled?: boolean; password?: string; email?: string; approve?: boolean }) =>
     req<User>('PATCH', `/api/users/${id}`, patch),
   deleteUser: (id: string) => req<void>('DELETE', `/api/users/${id}`),
   quizzes: () => req<QuizSummary[]>('GET', '/api/quizzes'),

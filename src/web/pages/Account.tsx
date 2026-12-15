@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { ApiTokenInfo } from '../../shared/types';
+import { startRegistration } from '@simplewebauthn/browser';
+import type { ApiTokenInfo, AppConfig, IdentityInfo, PasskeyInfo } from '../../shared/types';
+import { queryParam } from '../App';
 import { api, session } from '../api';
 import { LangSwitch, Logo } from '../components';
 import { useI18n } from '../i18n';
@@ -9,6 +11,8 @@ export function Account() {
   const { t, lang } = useI18n();
   const { user, setUser } = useUser();
   const [displayName, setDisplayName] = useState(user.displayName);
+  const [email, setEmail] = useState(user.email ?? '');
+  const [emailMsg, setEmailMsg] = useState('');
   const [profileMsg, setProfileMsg] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
@@ -35,11 +39,22 @@ export function Account() {
     }
   };
 
+  const saveEmail = async () => {
+    try {
+      const u = await api.setEmail(email, lang);
+      setUser(u);
+      setEmailMsg(u.email && !u.emailVerified ? 'account.emailSent' : 'common.saved');
+    } catch (err) {
+      setEmailMsg((err as Error).message);
+    }
+  };
+
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await api.updateMe({ password, currentPassword });
+      const res = await api.updateMe({ password, currentPassword: user.hasPassword ? currentPassword : undefined });
       if (res.token) session.set(res.token);
+      setUser(res.user);
       setPassword('');
       setCurrentPassword('');
       setPwMsg({ ok: true, text: 'account.passwordChanged' });
@@ -108,29 +123,45 @@ export function Account() {
               }}
             />
           </label>
+          <label className="field">
+            {t('auth.email')}
+            <div className="row">
+              <input className="input grow" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              {user.email && (user.emailVerified ? <span className="pill pill-share">✔ {t('account.verified')}</span> : <span className="pill pill-warn">{t('account.unverified')}</span>)}
+              <button type="button" className="btn" disabled={email === (user.email ?? '')} onClick={() => void saveEmail()}>
+                {t('common.save')}
+              </button>
+            </div>
+            {emailMsg && <span className={emailMsg.startsWith('error') ? 'error' : 'ok-text'}>{t(emailMsg)}</span>}
+          </label>
           <div className="row">
             <button className="btn btn-primary">{t('common.save')}</button>
             {profileMsg && <span className={profileMsg === 'common.saved' ? 'ok-text' : 'error'}>{t(profileMsg)}</span>}
           </div>
         </form>
         <form className="card stack left" onSubmit={changePassword}>
-          <h3>{t('account.changePassword')}</h3>
-          <label className="field">
-            {t('account.currentPassword')}
-            <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
-          </label>
+          <h3>{t(user.hasPassword ? 'account.changePassword' : 'account.setPassword')}</h3>
+          {user.hasPassword ? (
+            <label className="field">
+              {t('account.currentPassword')}
+              <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+            </label>
+          ) : (
+            <p className="muted">{t('account.noPasswordYet')}</p>
+          )}
           <label className="field">
             {t('account.newPassword')}
             <input className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
           <div className="row">
-            <button className="btn btn-primary" disabled={!password || !currentPassword}>
+            <button className="btn btn-primary" disabled={!password || (user.hasPassword && !currentPassword)}>
               {t('common.save')}
             </button>
             {pwMsg && <span className={pwMsg.ok ? 'ok-text' : 'error'}>{t(pwMsg.text)}</span>}
           </div>
         </form>
       </div>
+      <SignInMethods />
       <section className="card stack left" style={{ marginTop: 16 }}>
         <h3>🤖 {t('account.tokens')}</h3>
         <p className="muted">{t('account.tokensIntro')}</p>
@@ -184,4 +215,139 @@ export function Account() {
       </section>
     </div>
   );
+}
+
+function SignInMethods() {
+  const { t, lang } = useI18n();
+  const [cfg, setCfg] = useState<AppConfig>();
+  const [passkeys, setPasskeys] = useState<PasskeyInfo[]>([]);
+  const [identities, setIdentities] = useState<IdentityInfo[]>([]);
+  const [msg, setMsg] = useState(() => queryParam('error') ?? (queryParam('linked') ? 'account.linked' : ''));
+  const [name, setName] = useState('');
+
+  const load = () => {
+    void api.passkeys().then(setPasskeys);
+    void api.identities().then(setIdentities);
+  };
+  useEffect(() => {
+    void api.config().then(setCfg);
+    load();
+  }, []);
+  if (!cfg) return null;
+
+  const supported = !!window.PublicKeyCredential && window.isSecureContext;
+  const addPasskey = async () => {
+    setMsg('');
+    try {
+      const options = await api.passkeyRegisterOptions();
+      let response;
+      try {
+        response = await startRegistration({ optionsJSON: options as Parameters<typeof startRegistration>[0]['optionsJSON'] });
+      } catch {
+        throw new Error('error.passkeyCancelled');
+      }
+      await api.addPasskey(response, name || guessDevice());
+      setName('');
+      setMsg('account.passkeyAdded');
+      load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  const link = async (provider: string) => {
+    const { url } = await api.linkIdentity(provider);
+    window.location.href = url;
+  };
+  const fmt = (iso: string) => new Date(iso).toLocaleDateString(lang);
+  const linked = new Set(identities.map((i) => i.provider));
+
+  return (
+    <section className="card stack left" style={{ marginTop: 16 }}>
+      <h3>🔐 {t('account.signIn')}</h3>
+      {msg && <p className={msg.startsWith('error') ? 'error' : 'ok-text'}>{t(msg)}</p>}
+      {cfg.auth.passkeys && (
+        <>
+          <h4>🔑 {t('account.passkeys')}</h4>
+          <p className="muted">{t('account.passkeysIntro')}</p>
+          {passkeys.length > 0 && (
+            <ul className="token-list">
+              {passkeys.map((p) => (
+                <li key={p.id} className="row space">
+                  <span>
+                    🔑 <strong>{p.name}</strong>{' '}
+                    <span className="muted">
+                      · {fmt(p.createdAt)} · {p.lastUsed ? t('account.lastUsed', { date: fmt(p.lastUsed) }) : t('account.never')}
+                    </span>
+                  </span>
+                  <button
+                    className="btn btn-danger"
+                    title={t('common.delete')}
+                    onClick={() => {
+                      if (confirm(t('common.confirmDelete'))) void api.deletePasskey(p.id).then(load);
+                    }}
+                  >
+                    🗑
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {supported ? (
+            <div className="row wrap">
+              <input className="input" placeholder={t('account.passkeyName')} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+              <button className="btn btn-primary" onClick={() => void addPasskey()}>
+                ＋ {t('account.addPasskey')}
+              </button>
+            </div>
+          ) : (
+            <p className="muted">{t('account.passkeysNeedHttps')}</p>
+          )}
+        </>
+      )}
+      {cfg.auth.sso.length > 0 && (
+        <>
+          <h4>🌐 {t('account.sso')}</h4>
+          <ul className="token-list">
+            {cfg.auth.sso.map((p) => {
+              const id = identities.find((i) => i.provider === p.id);
+              return (
+                <li key={p.id} className="row space">
+                  <span>
+                    <strong>{p.name}</strong>{' '}
+                    <span className="muted">· {id ? `${t('account.connected')}${id.email ? ` (${id.email})` : ''}` : t('account.notConnected')}</span>
+                  </span>
+                  {linked.has(p.id) ? (
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        void api
+                          .unlinkIdentity(p.id)
+                          .then(load)
+                          .catch((e) => setMsg(e.message))
+                      }
+                    >
+                      {t('account.disconnect')}
+                    </button>
+                  ) : (
+                    <button className="btn btn-primary" onClick={() => void link(p.id)}>
+                      {t('account.connect')}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function guessDevice(): string {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad/.test(ua)) return 'iPhone/iPad';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Mac/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows';
+  return 'Passkey';
 }

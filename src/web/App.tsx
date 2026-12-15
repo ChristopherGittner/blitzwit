@@ -9,7 +9,8 @@ import { Editor } from './pages/Editor';
 import { HostLive } from './pages/HostLive';
 import { Challenges, Reports, ReportDetail } from './pages/Reports';
 import { ChallengePlay } from './pages/Challenge';
-import { RequireUser } from './pages/Login';
+import { AuthLanding, RequireUser } from './pages/Login';
+import { Settings } from './pages/Settings';
 import { Account } from './pages/Account';
 import { Users } from './pages/Users';
 
@@ -86,6 +87,14 @@ export function App() {
       break;
     case 'account':
       page = <RequireUser>{() => <Account />}</RequireUser>;
+      break;
+    case 'verify':
+    case 'reset':
+    case 'sso':
+      page = <AuthLanding key={first} kind={first} />;
+      break;
+    case 'settings':
+      page = <RequireUser admin>{() => <Settings />}</RequireUser>;
       break;
     case 'users':
       page = <RequireUser admin>{() => <Users />}</RequireUser>;

@@ -947,3 +947,16 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .seg-btn { border: 0; background: transparent; padding: 6px 14px; border-radius: 999px; font: inherit; font-weight: 700; cursor: pointer; color: inherit; }
 .seg-btn.on { background: #fff; color: var(--ink, #1f1b3a); box-shadow: 0 2px 0 rgba(0,0,0,.15); }
 .readonly-banner { margin: 0 0 12px; font-weight: 600; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; text-decoration: underline; cursor: pointer; }
+.or-line { display: flex; align-items: center; gap: 10px; opacity: .7; font-weight: 600; }
+.or-line::before, .or-line::after { content: ''; flex: 1; border-top: 2px dashed currentColor; opacity: .4; }
+.alt-logins { margin-top: 12px; }
+.alt-logins .btn { justify-content: center; text-align: center; }
+.big-emoji { font-size: 3.5rem; line-height: 1; text-align: center; }
+.pill-wait { background: #ffe9a8; color: #5a4100; margin-left: 6px; }
+.settings-section { margin-top: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; width: 100%; }
+.sso-box { border: 2px dashed rgba(31, 27, 58, .3); border-radius: 14px; padding: 14px; width: 100%; box-sizing: border-box; }
+.switch-row.disabled { opacity: .5; }
+.input.grow { flex: 1; min-width: 180px; }

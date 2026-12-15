@@ -421,6 +421,77 @@ export interface User {
   role: Role;
   disabled: boolean;
   createdAt: string;
+  email?: string;
+  emailVerified: boolean;
+  /** False for accounts that only sign in with SSO or passkeys. */
+  hasPassword: boolean;
+  /** Signed up by email and not verified yet. */
+  pending: boolean;
+  /** Self-registered and waiting for an admin to approve the account. */
+  awaitingApproval: boolean;
+}
+
+export interface PasskeyInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsed?: string;
+}
+
+export interface IdentityInfo {
+  provider: string;
+  providerName: string;
+  email?: string;
+  createdAt: string;
+}
+
+export type SmtpSecurity = 'tls' | 'starttls' | 'none';
+
+export interface SmtpSettings {
+  host: string;
+  port: number;
+  security: SmtpSecurity;
+  user: string;
+  /** Write-only: never sent to the browser. Empty on save = keep the stored one. */
+  password?: string;
+  passwordSet?: boolean;
+  from: string;
+}
+
+export interface SsoProvider {
+  id: string;
+  /** Button label, e.g. "Google" or "Company login". */
+  name: string;
+  /** OIDC issuer URL, e.g. https://accounts.google.com */
+  issuer: string;
+  clientId: string;
+  /** Write-only, like the SMTP password. */
+  clientSecret?: string;
+  clientSecretSet?: boolean;
+  /** Create a host account on first SSO login. Otherwise only existing users can sign in. */
+  autoCreate: boolean;
+  /** If set, only these email domains may sign in or be created (e.g. "example.com"). */
+  allowedDomains: string[];
+  enabled: boolean;
+}
+
+export interface AuthSettings {
+  smtp: SmtpSettings | null;
+  /** Anyone may sign up with an email address (needs SMTP). */
+  emailSignup: boolean;
+  /** If set, only these email domains may sign up. */
+  signupDomains: string[];
+  /** New self-registered accounts (email or SSO) must be approved by an admin. */
+  requireApproval: boolean;
+  passkeys: boolean;
+  sso: SsoProvider[];
+}
+
+export interface PublicAuthConfig {
+  emailSignup: boolean;
+  passwordReset: boolean;
+  passkeys: boolean;
+  sso: { id: string; name: string }[];
 }
 
 export interface ApiTokenInfo {
@@ -435,6 +506,7 @@ export interface AppConfig {
   /** No users exist yet: the first visitor creates the admin account. */
   needsSetup: boolean;
   version: string;
+  auth: PublicAuthConfig;
 }
 
 /** Acks used by socket events. */

@@ -21,6 +21,7 @@ import { canEdit, canView, reportToCsv, Store, StoreError } from './store.js';
 import { seedSamples } from './seed.js';
 import { ChallengeError, Challenges } from './challenge.js';
 import { mcpHandler } from './mcp.js';
+import { createAuth } from './auth.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data');
@@ -87,6 +88,7 @@ function limiter(limit: number, windowMs: number) {
 const loginLimit = limiter(10, 5 * 60_000);
 const pinLimit = limiter(15, 60_000);
 const ipOf = (req: Request) => req.ip ?? 'unknown';
+const auth = createAuth(store, { limiter, ipOf });
 
 // ---------- http ----------
 
@@ -100,7 +102,7 @@ app.use((_req, res, next) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION };
+  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig() };
   res.json(cfg);
 });
 
@@ -130,9 +132,13 @@ app.post(
       loginLimit.hit(ip);
       return res.status(401).json({ error: 'login.wrong' });
     }
+    if (user.pending) return res.status(403).json({ error: 'error.emailNotVerified' });
+    if (user.awaitingApproval) return res.status(403).json({ error: 'error.awaitingApproval' });
     res.json({ token: store.createSession(user.id), user });
   }),
 );
+
+app.use('/api/auth', auth.publicRoutes);
 
 const api = express.Router();
 api.use(requireUser);
@@ -153,13 +159,17 @@ api.patch(
   '/me',
   wrap((req, res) => {
     const { displayName, password, currentPassword } = req.body ?? {};
-    if (password !== undefined && !store.verifyLogin(req.user.username, String(currentPassword ?? ''))) {
+    // Accounts made by SSO have no password yet and may set one without the old one.
+    if (password !== undefined && req.user.hasPassword && !store.verifyLogin(req.user.username, String(currentPassword ?? ''))) {
       return res.status(400).json({ error: 'login.wrong' });
     }
     const user = store.updateUser(req.user.id, { displayName, password });
     res.json({ user, token: password !== undefined ? store.createSession(user.id) : undefined });
   }),
 );
+
+api.use('/me', auth.meRoutes);
+api.use('/admin', requireAdmin, auth.adminRoutes);
 
 api.get('/me/tokens', wrap((req, res) => res.json(store.listApiTokens(req.user.id))));
 api.post('/me/tokens', wrap((req, res) => res.status(201).json(store.createApiToken(req.user.id, req.body?.name))));
@@ -179,18 +189,25 @@ api.post(
   requireAdmin,
   wrap((req, res) => {
     const role = req.body?.role === 'admin' ? 'admin' : 'host';
-    res.status(201).json(store.createUser(req.body?.username, req.body?.password, role, req.body?.displayName));
+    const email = req.body?.email ? String(req.body.email) : undefined;
+    res
+      .status(201)
+      .json(store.createUser(req.body?.username, req.body?.password, role, req.body?.displayName, { email, emailVerified: !!email }));
   }),
 );
 api.patch(
   '/users/:id',
   requireAdmin,
   wrap((req, res) => {
-    const { displayName, role, disabled, password } = req.body ?? {};
+    const { displayName, role, disabled, password, email, approve } = req.body ?? {};
     if (String(req.params.id) === req.user.id && (disabled === true || role === 'host')) {
       return res.status(400).json({ error: 'error.cantLockYourself' });
     }
-    res.json(store.updateUser(String(req.params.id), { displayName, role, disabled, password }));
+    // An admin vouches for addresses they enter; approving a pending sign-up = enabling it.
+    const patch: Parameters<Store['updateUser']>[1] = { displayName, role, disabled, password };
+    if (email !== undefined) Object.assign(patch, { email: email || null, emailVerified: !!email });
+    if (approve === true) patch.awaitingApproval = false;
+    res.json(store.updateUser(String(req.params.id), patch));
   }),
 );
 api.delete(

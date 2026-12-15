@@ -87,3 +87,57 @@ test('quiz ownership, sharing and user deletion', async () => {
   assert.equal(store.getQuiz(priv.id)?.ownerId, admin.id);
   store.close();
 });
+
+test('emails, sign-up states and approval', async () => {
+  const store = await mkStore();
+  const admin = store.createUser('admin', 'password1', 'admin', 'Ada', { email: 'Ada@Example.com', emailVerified: true });
+  assert.equal(admin.email, 'ada@example.com');
+  assert.deepEqual(store.adminEmails(), ['ada@example.com']);
+  assert.throws(() => store.createUser('ada2', 'password1', 'host', '', { email: 'ADA@example.com' }), /emailExists/);
+  assert.throws(() => store.createUser('bad', 'password1', 'host', '', { email: 'nope' }), /badEmail/);
+
+  // Login with the email address works too.
+  assert.equal(store.verifyLogin('ada@example.com', 'password1')?.id, admin.id);
+
+  // Self sign-up: pending until the email link is used, then waiting for approval.
+  const sam = store.createUser('sam', 'password1', 'host', 'Sam', { email: 'sam@example.com', pending: true, awaitingApproval: true });
+  const s1 = store.createSession(sam.id);
+  assert.equal(store.userForToken(s1), undefined, 'pending users have no sessions');
+  const tok = store.createEmailToken(sam.id, 'verify', 'sam@example.com', 24);
+  assert.equal(store.consumeEmailToken(tok, 'reset'), undefined, 'wrong purpose');
+  assert.deepEqual(store.consumeEmailToken(tok, 'verify'), { userId: sam.id, email: 'sam@example.com' });
+  assert.equal(store.consumeEmailToken(tok, 'verify'), undefined, 'single use');
+  store.updateUser(sam.id, { emailVerified: true, pending: false });
+  assert.equal(store.userForToken(s1), undefined, 'still awaiting approval');
+  store.updateUser(sam.id, { awaitingApproval: false });
+  assert.equal(store.userForToken(s1)?.id, sam.id);
+
+  // Changing the address resets verification.
+  const changed = store.updateUser(sam.id, { email: 'sam@new.example' });
+  assert.equal(changed.emailVerified, false);
+  store.close();
+});
+
+test('passwordless users, passkeys and SSO identities', async () => {
+  const store = await mkStore();
+  const u = store.createUser(store.uniqueUsername('Zoë Müller'), null, 'host', 'Zoë');
+  assert.equal(u.hasPassword, false);
+  assert.equal(store.verifyLogin(u.username, ''), undefined, 'no password = no password login');
+  assert.equal(store.uniqueUsername(u.username), `${u.username}2`);
+
+  store.addPasskey({ id: 'cred1', userId: u.id, publicKey: new Uint8Array([1, 2, 3]), counter: 0, transports: ['internal'], name: 'Phone' });
+  const pk = store.getPasskey('cred1')!;
+  assert.deepEqual([...new Uint8Array(pk.public_key)], [1, 2, 3]);
+  store.touchPasskey('cred1', 5);
+  assert.equal(store.getPasskey('cred1')!.counter, 5);
+  assert.equal(store.listPasskeys(u.id).length, 1);
+
+  store.addIdentity('google', 'sub-1', u.id, 'zoe@example.com');
+  assert.equal(store.findIdentity('google', 'sub-1')?.user_id, u.id);
+  store.deleteIdentity(u.id, 'google');
+  assert.equal(store.findIdentity('google', 'sub-1'), undefined);
+
+  store.setSetting('auth', { requireApproval: true });
+  assert.deepEqual(store.getSetting('auth'), { requireApproval: true });
+  store.close();
+});

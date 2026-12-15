@@ -24,6 +24,29 @@ interface UserRow {
   disabled: number;
   created_at: string;
   password_hash: string;
+  email: string | null;
+  email_verified: number;
+  pending: number;
+  awaiting_approval: number;
+}
+
+export interface PasskeyRow {
+  id: string;
+  user_id: string;
+  public_key: Uint8Array;
+  counter: number;
+  transports: string;
+  name: string;
+  created_at: string;
+  last_used: string | null;
+}
+
+export interface IdentityRow {
+  provider: string;
+  subject: string;
+  user_id: string;
+  email: string | null;
+  created_at: string;
 }
 
 const toUser = (r: UserRow): User => ({
@@ -33,7 +56,15 @@ const toUser = (r: UserRow): User => ({
   role: r.role,
   disabled: !!r.disabled,
   createdAt: r.created_at,
+  email: r.email ?? undefined,
+  emailVerified: !!r.email_verified,
+  hasPassword: !!r.password_hash,
+  pending: !!r.pending,
+  awaitingApproval: !!r.awaiting_approval,
 });
+
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const normalizeEmail = (e: unknown): string => String(e ?? '').trim().toLowerCase();
 
 export function hashPassword(pw: string): string {
   const salt = randomBytes(16);
@@ -83,7 +114,11 @@ export class Store {
         password_hash TEXT NOT NULL,
         role TEXT NOT NULL CHECK (role IN ('admin', 'host')),
         disabled INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        email TEXT,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        pending INTEGER NOT NULL DEFAULT 0,
+        awaiting_approval INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY,
@@ -119,11 +154,49 @@ export class Store {
         created_at TEXT NOT NULL,
         data TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS passkeys (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        public_key BLOB NOT NULL,
+        counter INTEGER NOT NULL DEFAULT 0,
+        transports TEXT NOT NULL DEFAULT '[]',
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_used TEXT
+      );
+      CREATE TABLE IF NOT EXISTS identities (
+        provider TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        email TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (provider, subject)
+      );
+      CREATE TABLE IF NOT EXISTS email_tokens (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        purpose TEXT NOT NULL,
+        email TEXT,
+        expires_at INTEGER NOT NULL
+      );
       CREATE INDEX IF NOT EXISTS quizzes_owner ON quizzes(owner_id);
       CREATE INDEX IF NOT EXISTS reports_owner ON reports(owner_id);
       CREATE INDEX IF NOT EXISTS challenges_owner ON challenges(owner_id);
     `);
-    this.db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '1')`).run();
+    this.db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '2')`).run();
+    // v0.2.0 databases lack the email columns.
+    const cols = (this.db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes('email')) {
+      this.db.exec(`
+        ALTER TABLE users ADD COLUMN email TEXT;
+        ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+      `);
+      this.db.prepare(`UPDATE meta SET value = '2' WHERE key = 'schema_version'`).run();
+    }
+    if (!cols.includes('awaiting_approval')) this.db.exec('ALTER TABLE users ADD COLUMN awaiting_approval INTEGER NOT NULL DEFAULT 0');
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE)');
   }
 
   close(): void {
@@ -148,17 +221,39 @@ export class Store {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
   }
 
-  createUser(username: string, password: string, role: Role, displayName?: string): User {
+  createUser(
+    username: string,
+    password: string | null,
+    role: Role,
+    displayName?: string,
+    opts: { email?: string; emailVerified?: boolean; pending?: boolean; awaitingApproval?: boolean } = {},
+  ): User {
     // Usernames are case-insensitive: stored and looked up in lower case.
     const name = String(username ?? '').trim().toLowerCase();
     if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(name)) throw new StoreError('error.badUsername');
-    if (typeof password !== 'string' || password.length < 8) throw new StoreError('error.weakPassword');
+    if (password !== null && (typeof password !== 'string' || password.length < 8)) throw new StoreError('error.weakPassword');
     if (this.db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) throw new StoreError('error.userExists');
+    const email = opts.email ? normalizeEmail(opts.email) : null;
+    if (email && !EMAIL_RE.test(email)) throw new StoreError('error.badEmail');
+    if (email && this.findUserByEmail(email)) throw new StoreError('error.emailExists');
     const id = randomId(12);
     const display = String(displayName || String(username ?? '').trim()).trim().slice(0, 40) || name;
     this.db
-      .prepare('INSERT INTO users (id, username, display_name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, name, display, hashPassword(password), role, new Date().toISOString());
+      .prepare(
+        'INSERT INTO users (id, username, display_name, password_hash, role, created_at, email, email_verified, pending, awaiting_approval) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        id,
+        name,
+        display,
+        password === null ? '' : hashPassword(password),
+        role,
+        new Date().toISOString(),
+        email,
+        opts.emailVerified ? 1 : 0,
+        opts.pending ? 1 : 0,
+        opts.awaitingApproval ? 1 : 0,
+      );
     return this.getUser(id)!;
   }
 
@@ -171,9 +266,39 @@ export class Store {
     return (this.db.prepare('SELECT * FROM users ORDER BY username').all() as unknown as UserRow[]).map(toUser);
   }
 
-  verifyLogin(username: string, password: string): User | undefined {
-    const r = this.db.prepare('SELECT * FROM users WHERE username = ?').get(String(username ?? '').trim().toLowerCase()) as UserRow | undefined;
-    if (!r) {
+  /** Admins with a verified address, for notifications. */
+  adminEmails(): string[] {
+    return (
+      this.db.prepare(`SELECT email FROM users WHERE role = 'admin' AND disabled = 0 AND email_verified = 1 AND email IS NOT NULL`).all() as {
+        email: string;
+      }[]
+    ).map((r) => r.email);
+  }
+
+  findUserByEmail(email: string): User | undefined {
+    const r = this.db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(normalizeEmail(email)) as UserRow | undefined;
+    return r ? toUser(r) : undefined;
+  }
+
+  /** A free username based on `base` (letters, digits, . _ -). */
+  uniqueUsername(base: string): string {
+    let stem = String(base ?? '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^\p{L}\p{N}._-]+/gu, '')
+      .slice(0, 28);
+    if (stem.length < 3) stem = `user${stem}`;
+    let name = stem;
+    for (let i = 2; this.db.prepare('SELECT 1 FROM users WHERE username = ?').get(name); i++) name = `${stem}${i}`;
+    return name;
+  }
+
+  /** Check a password. Accepts the username or the email address. Pending users are returned too: the caller decides. */
+  verifyLogin(login: string, password: string): User | undefined {
+    const key = String(login ?? '').trim().toLowerCase();
+    const r = (this.db.prepare('SELECT * FROM users WHERE username = ?').get(key) ??
+      (key.includes('@') ? this.db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(key) : undefined)) as UserRow | undefined;
+    if (!r || !r.password_hash) {
       verifyPassword(String(password), DUMMY_HASH);
       return undefined;
     }
@@ -181,7 +306,19 @@ export class Store {
     return toUser(r);
   }
 
-  updateUser(id: string, patch: { displayName?: string; role?: Role; disabled?: boolean; password?: string }): User {
+  updateUser(
+    id: string,
+    patch: {
+      displayName?: string;
+      role?: Role;
+      disabled?: boolean;
+      password?: string;
+      email?: string | null;
+      emailVerified?: boolean;
+      pending?: boolean;
+      awaitingApproval?: boolean;
+    },
+  ): User {
     const u = this.getUser(id);
     if (!u) throw new StoreError('error.notFound');
     const demoting = (patch.role && patch.role !== 'admin') || patch.disabled === true;
@@ -189,7 +326,22 @@ export class Store {
     if (patch.password !== undefined && (typeof patch.password !== 'string' || patch.password.length < 8)) {
       throw new StoreError('error.weakPassword');
     }
+    let email: string | null | undefined;
+    if (patch.email !== undefined) {
+      email = patch.email ? normalizeEmail(patch.email) : null;
+      if (email && !EMAIL_RE.test(email)) throw new StoreError('error.badEmail');
+      const other = email ? this.findUserByEmail(email) : undefined;
+      if (other && other.id !== id) throw new StoreError('error.emailExists');
+    }
     this.tx(() => {
+      if (email !== undefined && email !== (u.email ?? null)) {
+        this.db.prepare('UPDATE users SET email = ?, email_verified = 0 WHERE id = ?').run(email, id);
+      }
+      if (patch.emailVerified !== undefined) this.db.prepare('UPDATE users SET email_verified = ? WHERE id = ?').run(patch.emailVerified ? 1 : 0, id);
+      if (patch.awaitingApproval !== undefined) {
+        this.db.prepare('UPDATE users SET awaiting_approval = ? WHERE id = ?').run(patch.awaitingApproval ? 1 : 0, id);
+      }
+      if (patch.pending !== undefined) this.db.prepare('UPDATE users SET pending = ? WHERE id = ?').run(patch.pending ? 1 : 0, id);
       if (patch.displayName !== undefined) {
         this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(String(patch.displayName).trim().slice(0, 40) || u.username, id);
       }
@@ -252,7 +404,7 @@ export class Store {
         .prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
         .get(sha256(token), Date.now()) as UserRow | undefined;
     }
-    if (!row || row.disabled) return undefined;
+    if (!row || row.disabled || row.pending || row.awaiting_approval) return undefined;
     return toUser(row);
   }
 
@@ -279,6 +431,83 @@ export class Store {
   // ---------- quizzes ----------
 
   /** Own quizzes, quizzes shared with all hosts, and (for admins) everything. */
+  // ---------- settings ----------
+
+  getSetting<T>(key: string): T | undefined {
+    const r = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+    return r ? (JSON.parse(r.value) as T) : undefined;
+  }
+
+  setSetting(key: string, value: unknown): void {
+    this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
+  }
+
+  // ---------- passkeys ----------
+
+  addPasskey(p: { id: string; userId: string; publicKey: Uint8Array; counter: number; transports: string[]; name: string }): void {
+    this.db
+      .prepare('INSERT INTO passkeys (id, user_id, public_key, counter, transports, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(p.id, p.userId, p.publicKey, p.counter, JSON.stringify(p.transports), p.name.trim().slice(0, 60) || 'Passkey', new Date().toISOString());
+  }
+
+  getPasskey(id: string): PasskeyRow | undefined {
+    return this.db.prepare('SELECT * FROM passkeys WHERE id = ?').get(id) as PasskeyRow | undefined;
+  }
+
+  listPasskeys(userId: string): PasskeyRow[] {
+    return this.db.prepare('SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at').all(userId) as unknown as PasskeyRow[];
+  }
+
+  touchPasskey(id: string, counter: number): void {
+    this.db.prepare('UPDATE passkeys SET counter = ?, last_used = ? WHERE id = ?').run(counter, new Date().toISOString(), id);
+  }
+
+  deletePasskey(userId: string, id: string): void {
+    this.db.prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?').run(id, userId);
+  }
+
+  // ---------- SSO identities ----------
+
+  findIdentity(provider: string, subject: string): IdentityRow | undefined {
+    return this.db.prepare('SELECT * FROM identities WHERE provider = ? AND subject = ?').get(provider, subject) as IdentityRow | undefined;
+  }
+
+  addIdentity(provider: string, subject: string, userId: string, email: string | null): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO identities (provider, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(provider, subject, userId, email, new Date().toISOString());
+  }
+
+  listIdentities(userId: string): IdentityRow[] {
+    return this.db.prepare('SELECT * FROM identities WHERE user_id = ? ORDER BY created_at').all(userId) as unknown as IdentityRow[];
+  }
+
+  deleteIdentity(userId: string, provider: string): void {
+    this.db.prepare('DELETE FROM identities WHERE user_id = ? AND provider = ?').run(userId, provider);
+  }
+
+  // ---------- email tokens (verification, password reset) ----------
+
+  createEmailToken(userId: string, purpose: 'verify' | 'reset', email: string, hours: number): string {
+    const token = randomBytes(24).toString('base64url');
+    this.db.prepare('DELETE FROM email_tokens WHERE expires_at < ? OR (user_id = ? AND purpose = ?)').run(Date.now(), userId, purpose);
+    this.db
+      .prepare('INSERT INTO email_tokens (token_hash, user_id, purpose, email, expires_at) VALUES (?, ?, ?, ?, ?)')
+      .run(sha256(token), userId, purpose, email, Date.now() + hours * 3600_000);
+    return token;
+  }
+
+  /** Use up a token. Returns the user id and the address it was sent to, or undefined. */
+  consumeEmailToken(token: unknown, purpose: 'verify' | 'reset'): { userId: string; email: string } | undefined {
+    if (typeof token !== 'string' || !token) return undefined;
+    const r = this.db
+      .prepare('SELECT user_id, email FROM email_tokens WHERE token_hash = ? AND purpose = ? AND expires_at > ?')
+      .get(sha256(token), purpose, Date.now()) as { user_id: string; email: string } | undefined;
+    if (!r) return undefined;
+    this.db.prepare('DELETE FROM email_tokens WHERE token_hash = ?').run(sha256(token));
+    return { userId: r.user_id, email: r.email };
+  }
+
   listQuizzes(user: User): QuizSummary[] {
     const rows = this.db
       .prepare(

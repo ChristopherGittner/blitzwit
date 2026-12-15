@@ -58,6 +58,7 @@ export function Users() {
               <tr>
                 <th>{t('login.username')}</th>
                 <th>{t('setup.displayName')}</th>
+                <th>{t('auth.email')}</th>
                 <th>{t('users.role')}</th>
                 <th>{t('users.created')}</th>
                 <th></th>
@@ -71,8 +72,13 @@ export function Users() {
                     <td>
                       <strong>{u.username}</strong> {self && <span className="pill">{t('users.you')}</span>}
                       {u.disabled && <span className="pill pill-warn">{t('users.disabled')}</span>}
+                      {u.awaitingApproval && <span className="pill pill-wait">⏳ {t('users.awaiting')}</span>}
+                      {u.pending && <span className="pill pill-wait">✉️ {t('users.unverified')}</span>}
                     </td>
                     <td>{u.displayName}</td>
+                    <td className="small">
+                      {u.email ?? '–'} {u.email && u.emailVerified && '✔'}
+                    </td>
                     <td>
                       <select
                         className="input"
@@ -87,6 +93,11 @@ export function Users() {
                     <td>{new Date(u.createdAt).toLocaleDateString(lang)}</td>
                     <td>
                       <div className="row wrap">
+                        {u.awaitingApproval && (
+                          <button className="btn btn-primary" onClick={() => run(() => api.updateUser(u.id, { approve: true }))}>
+                            ✔ {t('users.approve')}
+                          </button>
+                        )}
                         <button className="btn" onClick={() => setResetting(u)}>
                           🔑 {t('users.resetPassword')}
                         </button>
@@ -135,11 +146,12 @@ function NewUser({ onClose, onCreated }: { onClose: () => void; onCreated: () =>
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>('host');
+  const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.createUser({ username, password, displayName: displayName || username, role });
+      await api.createUser({ username, password, displayName: displayName || username, role, email: email || undefined });
       onCreated();
     } catch (err) {
       setError((err as Error).message);
@@ -156,6 +168,10 @@ function NewUser({ onClose, onCreated }: { onClose: () => void; onCreated: () =>
         <label className="field">
           {t('setup.displayName')}
           <input className="input" value={displayName} maxLength={40} onChange={(e) => setDisplayName(e.target.value)} />
+        </label>
+        <label className="field">
+          {t('auth.email')} <span className="muted small">({t('common.optional')})</span>
+          <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
         <label className="field">
           {t('login.password')}
