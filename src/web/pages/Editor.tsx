@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MAX_CHOICES, newQuestion, randomId, TIME_LIMITS, validateForPlay, withTypeDefaults } from '../../shared/quiz';
 import { IMAGE_TYPES, isScored, OPINION_TYPES, QUESTION_TYPES, SCORED_TYPES, THEMES, type Question, type QuestionType, type Quiz } from '../../shared/types';
-import { api } from '../api';
+import { api, type EditableQuiz } from '../api';
+import { go } from '../App';
 import { choiceLabel, LangSwitch, Logo, PinImage, Shape, TILE_COLORS } from '../components';
 import { useI18n } from '../i18n';
 
@@ -30,7 +31,7 @@ const TYPE_GROUPS: [string, QuestionType[]][] = [
 
 export function Editor({ id }: { id: string }) {
   const { t } = useI18n();
-  const [quiz, setQuiz] = useState<Quiz>();
+  const [quiz, setQuiz] = useState<EditableQuiz>();
   const [sel, setSel] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
@@ -47,8 +48,9 @@ export function Editor({ id }: { id: string }) {
 
   const save = useCallback(async () => {
     if (!quiz) return;
+    if (quiz.readOnly) return;
     const saved = await api.saveQuiz(quiz);
-    setQuiz(saved);
+    setQuiz((q) => ({ ...saved, readOnly: q?.readOnly, ownerName: q?.ownerName }));
     setDirty(false);
     setStatus('common.saved');
   }, [quiz]);
@@ -91,6 +93,11 @@ export function Editor({ id }: { id: string }) {
     setSel(to);
   };
   const problems = validateForPlay(quiz);
+  const readOnly = quiz.readOnly === true;
+  const duplicate = async () => {
+    const copy = await api.duplicateQuiz(quiz.id);
+    go(`/edit/${copy.id}`);
+  };
 
   return (
     <div className="page editor">
@@ -101,21 +108,30 @@ export function Editor({ id }: { id: string }) {
         <input
           className="title-input"
           value={quiz.title}
+          readOnly={readOnly}
           placeholder={t('edit.title')}
           onChange={(e) => update((z) => ({ ...z, title: e.target.value }))}
         />
         <div className="row">
           {dirty ? <span className="muted">{t('edit.unsaved')}</span> : status && <span className="ok">✔ {t(status)}</span>}
           <LangSwitch />
-          <button className="btn btn-primary" onClick={save} disabled={!dirty}>
-            💾 {t('common.save')}
-          </button>
+          {readOnly ? (
+            <button className="btn btn-primary" onClick={duplicate}>
+              ⧉ {t('lib.duplicate')}
+            </button>
+          ) : (
+            <button className="btn btn-primary" onClick={save} disabled={!dirty}>
+              💾 {t('common.save')}
+            </button>
+          )}
         </div>
       </header>
+      {readOnly && <div className="readonly-banner card">🔒 {t('editor.readOnly', { name: quiz.ownerName || '?' })}</div>}
 
       <div className="editor-body">
         <aside className="q-list">
           <textarea
+            readOnly={readOnly}
             className="desc-input"
             placeholder={t('edit.description')}
             value={quiz.description}
@@ -128,6 +144,8 @@ export function Editor({ id }: { id: string }) {
               <span className="q-title">{q.text || '…'}</span>
             </button>
           ))}
+          {!readOnly && (
+          <>
           <div className="add-q">
             <span>{t('edit.addQuestion')}</span>
             <div className="type-groups">
@@ -158,6 +176,8 @@ export function Editor({ id }: { id: string }) {
               ))}
             </div>
           </div>
+          </>
+          )}
         </aside>
 
         <main className="q-edit">
@@ -174,6 +194,7 @@ export function Editor({ id }: { id: string }) {
             </div>
           )}
           {current ? (
+            <fieldset className="plain" disabled={readOnly}>
             <QuestionEditor
               key={current.id}
               q={current}
@@ -192,6 +213,7 @@ export function Editor({ id }: { id: string }) {
               }}
               onMove={(d) => moveQ(sel, sel + d)}
             />
+            </fieldset>
           ) : (
             <div className="card empty">{t('lib.empty')}</div>
           )}

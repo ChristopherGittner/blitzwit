@@ -11,6 +11,8 @@ test('self-paced challenge flow', async () => {
   const store = new Store(mkdtempSync(path.join(tmpdir(), 'bw-')));
   await store.init();
   const ch = new Challenges(store);
+  const admin = store.createUser('admin', 'password1', 'admin');
+  const other = store.createUser('other', 'password2', 'host');
   const quiz = sanitizeQuiz({
     title: 'C',
     questions: [
@@ -19,7 +21,7 @@ test('self-paced challenge flow', async () => {
       { type: 'typeanswer', text: 'Q2', accepted: ['x'] },
     ],
   });
-  const c = await ch.create(quiz, new Date(Date.now() + 3600_000), {});
+  const c = await ch.create(quiz, new Date(Date.now() + 3600_000), {}, admin.id);
   const { token } = await ch.join(c.id, 'Pia', undefined);
   await assert.rejects(ch.join(c.id, 'pia', undefined), /nameTaken/);
   let step = await ch.step(c.id, token);
@@ -41,6 +43,9 @@ test('self-paced challenge flow', async () => {
   const report = await store.getReport(c.id);
   assert.equal(report?.kind, 'challenge');
   assert.equal(report?.players[0].answers[0].correct, true);
-  await ch.close(c.id);
+  await assert.rejects(ch.close(c.id, other), /forbidden|notFound/);
+  assert.equal((await ch.list(other)).length, 0);
+  await ch.close(c.id, admin);
   await assert.rejects(ch.join(c.id, 'Late', undefined), /challengeClosed/);
+  store.close();
 });

@@ -149,12 +149,13 @@ export class Store {
   }
 
   createUser(username: string, password: string, role: Role, displayName?: string): User {
-    const name = String(username ?? '').trim();
+    // Usernames are case-insensitive: stored and looked up in lower case.
+    const name = String(username ?? '').trim().toLowerCase();
     if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(name)) throw new StoreError('error.badUsername');
     if (typeof password !== 'string' || password.length < 8) throw new StoreError('error.weakPassword');
     if (this.db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) throw new StoreError('error.userExists');
     const id = randomId(12);
-    const display = String(displayName ?? name).trim().slice(0, 40) || name;
+    const display = String(displayName || String(username ?? '').trim()).trim().slice(0, 40) || name;
     this.db
       .prepare('INSERT INTO users (id, username, display_name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, name, display, hashPassword(password), role, new Date().toISOString());
@@ -171,7 +172,7 @@ export class Store {
   }
 
   verifyLogin(username: string, password: string): User | undefined {
-    const r = this.db.prepare('SELECT * FROM users WHERE username = ?').get(String(username ?? '').trim()) as UserRow | undefined;
+    const r = this.db.prepare('SELECT * FROM users WHERE username = ?').get(String(username ?? '').trim().toLowerCase()) as UserRow | undefined;
     if (!r) {
       verifyPassword(String(password), DUMMY_HASH);
       return undefined;

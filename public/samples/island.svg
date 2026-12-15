@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
   <defs>
     <pattern id="w" width="40" height="20" patternUnits="userSpaceOnUse">
       <path d="M0 10q10-8 20 0t20 0" fill="none" stroke="#7fd3e6" stroke-width="3"/>

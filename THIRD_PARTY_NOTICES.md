@@ -10,7 +10,8 @@ to Blitzwit and covered by the project's MIT license.
 ## Art
 
 The logo, favicon, answer shapes (star, bolt, heart, drop, leaf, moon) and backdrop are
-original SVG/CSS made for Blitzwit (MIT). Emoji are rendered by the user's system font.
+original SVG/CSS made for Blitzwit (MIT). So is the treasure island map used by the sample
+quizzes (`public/samples/island.svg`). Emoji are rendered by the user's system font.
 
 ## Fonts
 
@@ -26,5 +27,7 @@ original SVG/CSS made for Blitzwit (MIT). Emoji are rendered by the user's syste
 | socket.io / socket.io-client | MIT |
 | react / react-dom | MIT |
 | qrcode | MIT |
+| @modelcontextprotocol/sdk | MIT |
+| zod | MIT |
 
 Run `npx license-checker --production --summary` for the full transitive list.

@@ -1,11 +1,29 @@
 import { io, type Socket } from 'socket.io-client';
-import type { Answer, AppConfig, ChallengeFeedback, ChallengeInfo, ChallengeStep, ChallengeSummary, Quiz, QuizSummary, Report, ReportSummary } from '../shared/types';
+import type {
+  Answer,
+  ApiTokenInfo,
+  AppConfig,
+  ChallengeFeedback,
+  ChallengeInfo,
+  ChallengeStep,
+  ChallengeSummary,
+  Quiz,
+  QuizSummary,
+  Report,
+  ReportSummary,
+  Role,
+  User,
+} from '../shared/types';
 
-export const adminKey = {
-  get: () => localStorage.getItem('bw.adminKey') ?? '',
-  set: (k: string) => localStorage.setItem('bw.adminKey', k),
-  clear: () => localStorage.removeItem('bw.adminKey'),
+/** The signed-in session token, kept in this browser only. */
+export const session = {
+  get: () => localStorage.getItem('bw.token') ?? '',
+  set: (k: string) => localStorage.setItem('bw.token', k),
+  clear: () => localStorage.removeItem('bw.token'),
 };
+
+export type EditableQuiz = Quiz & { readOnly?: boolean; ownerName?: string };
+type Login = { token: string; user: User };
 
 export class ApiError extends Error {
   constructor(
@@ -17,7 +35,9 @@ export class ApiError extends Error {
 }
 
 async function req<T>(method: string, url: string, body?: unknown, contentType = 'application/json'): Promise<T> {
-  const headers: Record<string, string> = { 'x-admin-key': adminKey.get() };
+  const headers: Record<string, string> = {};
+  const token = session.get();
+  if (token) headers.authorization = `Bearer ${token}`;
   let payload: BodyInit | undefined;
   if (body instanceof Blob) {
     headers['content-type'] = contentType;
@@ -41,9 +61,24 @@ async function req<T>(method: string, url: string, body?: unknown, contentType =
 
 export const api = {
   config: () => req<AppConfig>('GET', '/api/config'),
-  login: (key: string) => req<{ ok: boolean }>('POST', '/api/login', { key }),
+  setup: (username: string, password: string, displayName: string) =>
+    req<Login>('POST', '/api/setup', { username, password, displayName }),
+  login: (username: string, password: string) => req<Login>('POST', '/api/login', { username, password }),
+  logout: () => req<void>('POST', '/api/logout'),
+  me: () => req<User>('GET', '/api/me'),
+  updateMe: (patch: { displayName?: string; password?: string; currentPassword?: string }) =>
+    req<{ user: User; token?: string }>('PATCH', '/api/me', patch),
+  tokens: () => req<ApiTokenInfo[]>('GET', '/api/me/tokens'),
+  createToken: (name: string) => req<{ token: string; info: ApiTokenInfo }>('POST', '/api/me/tokens', { name }),
+  deleteToken: (id: string) => req<void>('DELETE', `/api/me/tokens/${id}`),
+  users: () => req<User[]>('GET', '/api/users'),
+  createUser: (u: { username: string; password: string; displayName: string; role: Role }) => req<User>('POST', '/api/users', u),
+  updateUser: (id: string, patch: { displayName?: string; role?: Role; disabled?: boolean; password?: string }) =>
+    req<User>('PATCH', `/api/users/${id}`, patch),
+  deleteUser: (id: string) => req<void>('DELETE', `/api/users/${id}`),
   quizzes: () => req<QuizSummary[]>('GET', '/api/quizzes'),
-  quiz: (id: string) => req<Quiz>('GET', `/api/quizzes/${id}`),
+  quiz: (id: string) => req<EditableQuiz>('GET', `/api/quizzes/${id}`),
+  shareQuiz: (q: Quiz, shared: boolean) => req<Quiz>('PUT', `/api/quizzes/${q.id}`, { ...q, shared }),
   createQuiz: (q: Partial<Quiz>) => req<Quiz>('POST', '/api/quizzes', q),
   saveQuiz: (q: Quiz) => req<Quiz>('PUT', `/api/quizzes/${q.id}`, q),
   duplicateQuiz: (id: string) => req<Quiz>('POST', `/api/quizzes/${id}/duplicate`),
@@ -51,7 +86,7 @@ export const api = {
   reports: () => req<ReportSummary[]>('GET', '/api/reports'),
   report: (id: string) => req<Report>('GET', `/api/reports/${id}`),
   deleteReport: (id: string) => req<void>('DELETE', `/api/reports/${id}`),
-  reportCsvUrl: (id: string) => `/api/reports/${id}/csv?key=${encodeURIComponent(adminKey.get())}`,
+  reportCsvUrl: (id: string) => `/api/reports/${id}/csv?token=${encodeURIComponent(session.get())}`,
   challenges: () => req<ChallengeSummary[]>('GET', '/api/challenges'),
   createChallenge: (quizId: string, deadline: string) => req<{ id: string }>('POST', '/api/challenges', { quizId, deadline }),
   closeChallenge: (id: string) => req<void>('POST', `/api/challenges/${id}/close`),
@@ -66,7 +101,7 @@ export const api = {
 };
 
 export function connect(asHost: boolean): Socket {
-  return io({ auth: asHost ? { adminKey: adminKey.get() } : {}, transports: ['websocket', 'polling'] });
+  return io({ auth: asHost ? { token: session.get() } : {}, transports: ['websocket', 'polling'] });
 }
 
 export function emitAck<T>(socket: Socket, event: string, payload: unknown): Promise<T> {

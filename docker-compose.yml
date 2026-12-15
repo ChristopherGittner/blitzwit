@@ -7,8 +7,14 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Protects the quiz editor and hosting. Players never need it.
-      ADMIN_PASSWORD: change-me
+      # Optional: creates the first admin on startup. Leave both out to create the
+      # admin in the browser on first visit instead. Only used while no user exists.
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: change-me-please
+      # Optional: public base URL used in links the MCP endpoint returns.
+      # PUBLIC_URL: https://quiz.example.com
+      # Set when running behind a reverse proxy (e.g. "1" or "true").
+      # TRUST_PROXY: "1"
     volumes:
       - blitzwit-data:/data
 

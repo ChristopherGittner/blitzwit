@@ -9,7 +9,9 @@ import { Editor } from './pages/Editor';
 import { HostLive } from './pages/HostLive';
 import { Challenges, Reports, ReportDetail } from './pages/Reports';
 import { ChallengePlay } from './pages/Challenge';
-import { RequireAdmin } from './pages/Login';
+import { RequireUser } from './pages/Login';
+import { Account } from './pages/Account';
+import { Users } from './pages/Users';
 
 export function useRoute(): string[] {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -65,22 +67,28 @@ export function App() {
       page = <Play />;
       break;
     case 'host':
-      page = <RequireAdmin>{() => <Library />}</RequireAdmin>;
+      page = <RequireUser>{() => <Library />}</RequireUser>;
       break;
     case 'edit':
-      page = <RequireAdmin>{() => <Editor id={second} />}</RequireAdmin>;
+      page = <RequireUser>{() => <Editor id={second} />}</RequireUser>;
       break;
     case 'live':
-      page = <RequireAdmin>{() => <HostLive pin={second} />}</RequireAdmin>;
+      page = <RequireUser>{() => <HostLive pin={second} />}</RequireUser>;
       break;
     case 'c':
       page = <ChallengePlay id={second} />;
       break;
     case 'challenges':
-      page = <RequireAdmin>{() => <Challenges />}</RequireAdmin>;
+      page = <RequireUser>{() => <Challenges />}</RequireUser>;
       break;
     case 'reports':
-      page = <RequireAdmin>{() => (second ? <ReportDetail id={second} /> : <Reports />)}</RequireAdmin>;
+      page = <RequireUser>{() => (second ? <ReportDetail id={second} /> : <Reports />)}</RequireUser>;
+      break;
+    case 'account':
+      page = <RequireUser>{() => <Account />}</RequireUser>;
+      break;
+    case 'users':
+      page = <RequireUser admin>{() => <Users />}</RequireUser>;
       break;
     default:
       page = <Home />;

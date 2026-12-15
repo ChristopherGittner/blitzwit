@@ -6,6 +6,7 @@ import { audio } from '../audio';
 import { LangSwitch, Logo, Modal } from '../components';
 import { useI18n } from '../i18n';
 import { go } from '../App';
+import { UserMenu, useUser } from './Login';
 
 export function Library() {
   const { t } = useI18n();
@@ -13,6 +14,9 @@ export function Library() {
   const [error, setError] = useState('');
   const [hosting, setHosting] = useState<QuizSummary>();
   const [assigning, setAssigning] = useState<QuizSummary>();
+  const { user } = useUser();
+  const canEdit = (q: QuizSummary) => q.mine || user.role === 'admin';
+  const [filter, setFilter] = useState<'all' | 'mine' | 'shared'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = () => api.quizzes().then(setQuizzes).catch((e) => setError(e.message));
@@ -24,6 +28,18 @@ export function Library() {
     const q = await api.createQuiz({ title: t('lib.new'), questions: [] });
     go(`/edit/${q.id}`);
   };
+
+  const toggleShare = async (q: QuizSummary) => {
+    try {
+      const full = await api.quiz(q.id);
+      await api.shareQuiz(full, !q.shared);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const shown = quizzes?.filter((q) => filter === 'all' || (filter === 'mine' ? q.mine : !q.mine));
 
   const exportQuiz = async (id: string) => {
     const q = await api.quiz(id);
@@ -58,6 +74,7 @@ export function Library() {
           <a className="btn" href="#/reports">
             📊 {t('lib.reports')}
           </a>
+          <UserMenu />
           <LangSwitch />
         </div>
       </header>
@@ -83,21 +100,30 @@ export function Library() {
           </button>
         </div>
       </div>
+      <div className="seg" role="tablist">
+        {(['all', 'mine', 'shared'] as const).map((f) => (
+          <button key={f} role="tab" aria-selected={filter === f} className={`seg-btn ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
+            {t(`lib.filter.${f}`)}
+          </button>
+        ))}
+      </div>
       {error && <p className="error">{t(error)}</p>}
-      {!quizzes ? (
+      {!shown ? (
         <p>{t('common.loading')}</p>
-      ) : quizzes.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className="card empty">{t('lib.empty')}</div>
       ) : (
         <div className="quiz-grid">
-          {quizzes.map((q, i) => (
+          {shown.map((q, i) => (
             <div key={q.id} className="card quiz-card pop-in" style={{ animationDelay: `${i * 40}ms` }}>
               <div className={`quiz-cover swatch-${q.theme}`} style={q.cover ? { backgroundImage: `url(${q.cover})` } : undefined}>
                 <span className="pill">
                   {q.questionCount} {t('lib.questions')}
                 </span>
+                {q.shared && <span className="pill pill-share">🤝 {t('lib.shared')}</span>}
               </div>
               <h3>{q.title}</h3>
+              {!q.mine && <p className="owner">{t('lib.by', { name: q.ownerName })}</p>}
               <p className="muted">{q.description}</p>
               <div className="row wrap">
                 <button className="btn btn-primary" onClick={() => setHosting(q)}>
@@ -107,7 +133,7 @@ export function Library() {
                   🏁 {t('lib.assign')}
                 </button>
                 <a className="btn" href={`#/edit/${q.id}`}>
-                  ✎ {t('lib.edit')}
+                  {canEdit(q) ? `✎ ${t('lib.edit')}` : `👁 ${t('lib.view')}`}
                 </a>
                 <button className="btn" title={t('lib.duplicate')} onClick={() => api.duplicateQuiz(q.id).then(load)}>
                   ⧉
@@ -115,15 +141,22 @@ export function Library() {
                 <button className="btn" title={t('lib.export')} onClick={() => exportQuiz(q.id)}>
                   ⬇
                 </button>
-                <button
-                  className="btn btn-danger"
-                  title={t('common.delete')}
-                  onClick={() => {
-                    if (confirm(t('common.confirmDelete'))) void api.deleteQuiz(q.id).then(load);
-                  }}
-                >
-                  🗑
-                </button>
+                {q.mine && (
+                  <button className={`btn ${q.shared ? 'on' : ''}`} title={t(q.shared ? 'lib.unshare' : 'lib.share')} onClick={() => toggleShare(q)}>
+                    🤝
+                  </button>
+                )}
+                {canEdit(q) && (
+                  <button
+                    className="btn btn-danger"
+                    title={t('common.delete')}
+                    onClick={() => {
+                      if (confirm(t('common.confirmDelete'))) void api.deleteQuiz(q.id).then(load);
+                    }}
+                  >
+                    🗑
+                  </button>
+                )}
               </div>
             </div>
           ))}

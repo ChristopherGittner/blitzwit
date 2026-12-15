@@ -229,7 +229,7 @@ api.get(
   '/quizzes/:id',
   wrap((req, res) => {
     const q = viewableQuiz(req, res);
-    if (q) res.json({ ...q, readOnly: !canEdit(req.user, q.ownerId) });
+    if (q) res.json({ ...q, readOnly: !canEdit(req.user, q.ownerId), ownerName: (q.ownerId && store.getUser(q.ownerId)?.displayName) || '' });
   }),
 );
 
