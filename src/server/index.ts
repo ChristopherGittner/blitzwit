@@ -22,6 +22,9 @@ import { seedSamples } from './seed.js';
 import { ChallengeError, Challenges } from './challenge.js';
 import { mcpHandler } from './mcp.js';
 import { createAuth } from './auth.js';
+import helmet from 'helmet';
+import { timingSafeEqual } from 'node:crypto';
+import * as V from './schemas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data');
@@ -47,8 +50,7 @@ type AuthedRequest = Request & { user: User };
 
 const tokenFrom = (req: Request): string | undefined => {
   const h = req.header('authorization');
-  if (h?.startsWith('Bearer ')) return h.slice(7);
-  return typeof req.query.token === 'string' ? req.query.token : undefined;
+  return h?.startsWith('Bearer ') ? h.slice(7) : undefined;
 };
 
 function requireUser(req: Request, res: Response, next: NextFunction) {
@@ -79,6 +81,8 @@ function limiter(limit: number, windowMs: number) {
     },
     hit(ip: string) {
       const now = Date.now();
+      // Forget old entries so many distinct IPs can't grow the map forever.
+      if (hits.size > 10_000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
       const e = hits.get(ip);
       if (!e || e.reset < now) hits.set(ip, { n: 1, reset: now + windowMs });
       else e.n++;
@@ -86,6 +90,8 @@ function limiter(limit: number, windowMs: number) {
   };
 }
 const loginLimit = limiter(10, 5 * 60_000);
+/** Per-account limit, against password spraying from many IPs. */
+const accountLimit = limiter(20, 15 * 60_000);
 const pinLimit = limiter(15, 60_000);
 const ipOf = (req: Request) => req.ip ?? 'unknown';
 const auth = createAuth(store, { limiter, ipOf });
@@ -95,9 +101,36 @@ const auth = createAuth(store, { limiter, ipOf });
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? true : process.env.TRUST_PROXY);
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        // React sets inline style attributes (colours, positions); no inline <style> or scripts.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        // Quiz images may be external http(s) links.
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+        mediaSrc: ["'self'", 'https:', 'http:'],
+        // Vite inlines the small font files as data: URLs.
+        fontSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        frameSrc: ['https://www.youtube-nocookie.com'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    // HSTS only makes sense over HTTPS; set it at your reverse proxy (see README).
+    strictTransportSecurity: false,
+    crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'same-origin' },
+  }),
+);
 app.use((_req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
   next();
 });
 
@@ -112,7 +145,8 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, games: games.size }))
 
 app.post(
   '/api/setup',
-  express.json(),
+  express.json({ limit: '16kb' }),
+  V.body(V.setupSchema),
   wrap((req, res) => {
     if (store.userCount() > 0) return res.status(409).json({ error: 'error.alreadySetUp' });
     const user = store.createUser(req.body?.username, req.body?.password, 'admin', req.body?.displayName);
@@ -123,13 +157,16 @@ app.post(
 
 app.post(
   '/api/login',
-  express.json(),
+  express.json({ limit: '16kb' }),
+  V.body(V.loginSchema),
   wrap((req, res) => {
     const ip = ipOf(req);
-    if (loginLimit.blocked(ip)) return res.status(429).json({ error: 'error.tooManyTries' });
-    const user = store.verifyLogin(String(req.body?.username ?? ''), String(req.body?.password ?? ''));
+    const account = String(req.body.username).trim().toLowerCase();
+    if (loginLimit.blocked(ip) || accountLimit.blocked(account)) return res.status(429).json({ error: 'error.tooManyTries' });
+    const user = store.verifyLogin(req.body.username, req.body.password);
     if (!user) {
       loginLimit.hit(ip);
+      accountLimit.hit(account);
       return res.status(401).json({ error: 'login.wrong' });
     }
     if (user.pending) return res.status(403).json({ error: 'error.emailNotVerified' });
@@ -157,6 +194,7 @@ api.get('/me', (req, res) => res.json((req as AuthedRequest).user));
 
 api.patch(
   '/me',
+  V.body(V.updateMeSchema),
   wrap((req, res) => {
     const { displayName, password, currentPassword } = req.body ?? {};
     // Accounts made by SSO have no password yet and may set one without the old one.
@@ -172,7 +210,7 @@ api.use('/me', auth.meRoutes);
 api.use('/admin', requireAdmin, auth.adminRoutes);
 
 api.get('/me/tokens', wrap((req, res) => res.json(store.listApiTokens(req.user.id))));
-api.post('/me/tokens', wrap((req, res) => res.status(201).json(store.createApiToken(req.user.id, req.body?.name))));
+api.post('/me/tokens', V.body(V.tokenNameSchema), wrap((req, res) => res.status(201).json(store.createApiToken(req.user.id, req.body?.name))));
 api.delete(
   '/me/tokens/:id',
   wrap((req, res) => {
@@ -187,6 +225,7 @@ api.get('/users', requireAdmin, wrap((_req, res) => res.json(store.listUsers()))
 api.post(
   '/users',
   requireAdmin,
+  V.body(V.createUserSchema),
   wrap((req, res) => {
     const role = req.body?.role === 'admin' ? 'admin' : 'host';
     const email = req.body?.email ? String(req.body.email) : undefined;
@@ -198,6 +237,7 @@ api.post(
 api.patch(
   '/users/:id',
   requireAdmin,
+  V.body(V.updateUserSchema),
   wrap((req, res) => {
     const { displayName, role, disabled, password, email, approve } = req.body ?? {};
     if (String(req.params.id) === req.user.id && (disabled === true || role === 'host')) {
@@ -252,6 +292,7 @@ api.get(
 
 api.post(
   '/quizzes',
+  V.body(V.quizSchema),
   wrap((req, res) => {
     const quiz = { ...sanitizeQuiz(req.body), ownerId: req.user.id, shared: req.body?.shared === true };
     store.saveQuiz(quiz);
@@ -261,6 +302,7 @@ api.post(
 
 api.put(
   '/quizzes/:id',
+  V.body(V.quizSchema),
   wrap((req, res) => {
     const existing = editableQuiz(req, res);
     if (!existing) return;
@@ -335,6 +377,14 @@ api.delete(
 
 // --- uploads ---
 
+function sniffImage(b: Buffer): string | undefined {
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.subarray(0, 6).toString('latin1') === 'GIF87a' || b.subarray(0, 6).toString('latin1') === 'GIF89a') return 'gif';
+  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  return undefined;
+}
+
 const IMAGE_TYPES: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -347,7 +397,8 @@ api.post(
   express.raw({ type: Object.keys(IMAGE_TYPES), limit: '8mb' }),
   wrap(async (req, res) => {
     const ext = IMAGE_TYPES[(req.header('content-type') ?? '').split(';')[0].trim()];
-    if (!ext || !Buffer.isBuffer(req.body) || req.body.length === 0) {
+    // Trust the bytes, not the header: the file must really be that image format.
+    if (!ext || !Buffer.isBuffer(req.body) || req.body.length === 0 || sniffImage(req.body) !== ext) {
       return res.status(400).json({ error: 'error.badImage' });
     }
     const file = `${randomId(16)}.${ext}`;
@@ -362,6 +413,7 @@ api.get('/challenges', wrap(async (req, res) => res.json(await challenges.list(r
 
 api.post(
   '/challenges',
+  V.body(V.createChallengeSchema),
   wrap(async (req, res) => {
     const quiz = store.getQuiz(String(req.body?.quizId ?? ''));
     if (!quiz || !canView(req.user, quiz.ownerId, quiz.shared)) return res.status(404).json({ error: 'error.notFound' });
@@ -401,10 +453,17 @@ const playRoute =
       .then((out) => res.json(out ?? { ok: true }))
       .catch(next);
 pub.get('/challenge/:id', playRoute((req) => challenges.info(String(req.params.id))));
-pub.post('/challenge/:id/join', playRoute((req) => challenges.join(String(req.params.id), req.body?.name, req.body?.avatar)));
-pub.post('/challenge/:id/step', playRoute((req) => challenges.step(String(req.params.id), req.body?.token)));
+const joinLimit = limiter(30, 10 * 60_000);
+pub.post('/challenge/:id/join', (req, res, next) => {
+  const ip = ipOf(req);
+  if (joinLimit.blocked(ip)) return res.status(429).json({ error: 'error.tooManyTries' });
+  joinLimit.hit(ip);
+  next();
+}, V.body(V.challengeJoinSchema), playRoute((req) => challenges.join(String(req.params.id), req.body?.name, req.body?.avatar)));
+pub.post('/challenge/:id/step', V.body(V.challengeStepSchema), playRoute((req) => challenges.step(String(req.params.id), req.body?.token)));
 pub.post(
   '/challenge/:id/answer',
+  V.body(V.challengeAnswerSchema),
   playRoute((req) => challenges.answer(String(req.params.id), req.body?.token, req.body?.index, req.body?.answer)),
 );
 
@@ -417,14 +476,25 @@ app.all('/mcp', express.json({ limit: '2mb' }), (req, res, next) => {
   mcpHandler(store, challenges)(req, res).catch(next);
 });
 
-app.use('/uploads', express.static(store.uploadDir, { maxAge: '30d', immutable: true }));
+app.use(
+  '/uploads',
+  express.static(store.uploadDir, {
+    maxAge: '30d',
+    immutable: true,
+    dotfiles: 'deny',
+    setHeaders: (res) => res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"),
+  }),
+);
 
 if (existsSync(WEB_DIR)) {
   app.use(express.static(WEB_DIR, { index: false, maxAge: '1h' }));
   app.get(/^\/(?!api|socket\.io|uploads|mcp).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
 }
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+app.use((err: Error & { type?: string; status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'error.badRequest' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'error.tooLarge' });
+  if (err.status && err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'error.badRequest' });
   if (err instanceof StoreError || err instanceof ChallengeError) {
     const status = err.message === 'error.forbidden' ? 403 : err.message === 'error.notFound' ? 404 : 400;
     return res.status(status).json({ error: err.message });
@@ -455,6 +525,12 @@ interface SocketData {
 
 type AckFn = (res: unknown) => void;
 const safeAck = (ack: unknown): AckFn => (typeof ack === 'function' ? (ack as AckFn) : () => {});
+
+function sameSecret(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 function cleanOptions(raw: unknown): GameOptions {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -494,7 +570,7 @@ function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: stri
 
 io.on('connection', (socket: Socket) => {
   const data = socket.data as SocketData;
-  const user = store.userForToken((socket.handshake.auth as Record<string, unknown> | undefined)?.token);
+  const token = (socket.handshake.auth as Record<string, unknown> | undefined)?.token;
   const ip = socket.handshake.address;
 
   const hostGame = (): Game | undefined => {
@@ -505,13 +581,16 @@ io.on('connection', (socket: Socket) => {
   socket.on('host:create', async (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
     try {
-      if (!user) return reply({ ok: false, error: 'error.unauthorized' });
-      const p = (payload ?? {}) as Record<string, unknown>;
-      const quiz = store.getQuiz(String(p.quizId ?? ''));
-      if (!quiz || !canView(user, quiz.ownerId, quiz.shared)) return reply({ ok: false, error: 'error.notFound' });
+      // Re-check the token: the session may have ended since the socket connected.
+      const host = store.userForToken(token);
+      if (!host) return reply({ ok: false, error: 'error.unauthorized' });
+      const p = V.parsePayload(V.socketSchemas.hostCreate, payload);
+      if (!p) return reply({ ok: false, error: 'error.badRequest' });
+      const quiz = store.getQuiz(p.quizId);
+      if (!quiz || !canView(host, quiz.ownerId, quiz.shared)) return reply({ ok: false, error: 'error.notFound' });
       if (validateForPlay(quiz).length > 0) return reply({ ok: false, error: 'error.quizInvalid' });
       const pin = newPin();
-      const game = attachGame(pin, quiz, cleanOptions(p.options), user.id);
+      const game = attachGame(pin, quiz, cleanOptions(p.options), host.id);
       data.pin = pin;
       data.isHost = true;
       await socket.join(`host:${pin}`);
@@ -525,9 +604,9 @@ io.on('connection', (socket: Socket) => {
 
   socket.on('host:resume', async (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
-    const p = (payload ?? {}) as Record<string, unknown>;
-    const game = games.get(String(p.pin ?? ''));
-    if (!game || p.hostToken !== game.hostToken) return reply({ ok: false, error: 'error.noGame' });
+    const p = V.parsePayload(V.socketSchemas.hostResume, payload);
+    const game = p && games.get(p.pin);
+    if (!p || !game || !sameSecret(p.hostToken, game.hostToken)) return reply({ ok: false, error: 'error.noGame' });
     data.pin = game.pin;
     data.isHost = true;
     game.hostConnected = true;
@@ -539,8 +618,14 @@ io.on('connection', (socket: Socket) => {
   socket.on('host:start', (_p: unknown, ack: unknown) => safeAck(ack)(hostGame()?.start() ?? { ok: false }));
   socket.on('host:next', () => hostGame()?.next());
   socket.on('host:end', () => hostGame()?.endNow());
-  socket.on('host:kick', (p: { playerId?: unknown }) => hostGame()?.kick(String(p?.playerId ?? '')));
-  socket.on('host:lock', (p: { locked?: unknown }) => hostGame()?.setLocked(p?.locked === true));
+  socket.on('host:kick', (payload: unknown) => {
+    const p = V.parsePayload(V.socketSchemas.hostKick, payload);
+    if (p) hostGame()?.kick(p.playerId);
+  });
+  socket.on('host:lock', (payload: unknown) => {
+    const p = V.parsePayload(V.socketSchemas.hostLock, payload);
+    if (p) hostGame()?.setLocked(p.locked);
+  });
   socket.on('host:close', () => {
     const g = hostGame();
     if (!g) return;
@@ -563,7 +648,9 @@ io.on('connection', (socket: Socket) => {
 
   socket.on('pin:check', (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
-    const game = findGame((payload as Record<string, unknown>)?.pin, reply);
+    const p = V.parsePayload(V.socketSchemas.pinCheck, payload);
+    if (!p) return reply({ ok: false, error: 'error.noGame' });
+    const game = findGame(p.pin, reply);
     if (!game) return;
     if (game.locked) return reply({ ok: false, error: 'error.locked' });
     reply({
@@ -577,7 +664,8 @@ io.on('connection', (socket: Socket) => {
 
   socket.on('player:join', async (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
-    const p = (payload ?? {}) as Record<string, unknown>;
+    const p = V.parsePayload(V.socketSchemas.playerJoin, payload);
+    if (!p) return reply({ ok: false, error: 'error.badRequest' });
     const game = findGame(p.pin, reply);
     if (!game) return;
     const res = game.join({ name: p.name, token: p.token, avatar: p.avatar, team: p.team });
@@ -593,15 +681,18 @@ io.on('connection', (socket: Socket) => {
     const reply = safeAck(ack);
     const game = data.pin ? games.get(data.pin) : undefined;
     if (!game || !data.playerId) return reply({ ok: false, error: 'error.notInGame' });
-    const p = (payload ?? {}) as Record<string, unknown>;
-    reply(game.answer(data.playerId, Number(p.questionIndex), p.answer));
+    const p = V.parsePayload(V.socketSchemas.playerAnswer, payload);
+    if (!p) return reply({ ok: false, error: 'error.badAnswer' });
+    reply(game.answer(data.playerId, p.questionIndex, p.answer));
   });
 
   socket.on('player:vote', (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
     const game = data.pin ? games.get(data.pin) : undefined;
     if (!game || !data.playerId) return reply({ ok: false, error: 'error.notInGame' });
-    reply(game.vote(data.playerId, (payload as Record<string, unknown>)?.ids));
+    const p = V.parsePayload(V.socketSchemas.playerVote, payload);
+    if (!p) return reply({ ok: false, error: 'error.badRequest' });
+    reply(game.vote(data.playerId, p.ids));
   });
 
   socket.on('player:leave', () => {

@@ -13,6 +13,7 @@ import { randomId } from '../shared/quiz.js';
 import type { AuthSettings, IdentityInfo, PasskeyInfo, PublicAuthConfig, SmtpSettings, SsoProvider, User } from '../shared/types.js';
 import { renderMail, sendMail, smtpReady, type MailKind } from './mail.js';
 import { EMAIL_RE, normalizeEmail, Store, StoreError } from './store.js';
+import * as V from './schemas.js';
 
 type AuthedRequest = Request & { user: User };
 type Limiter = { blocked(ip: string): boolean; hit(ip: string): void };
@@ -113,6 +114,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
       emailSignup: input.emailSignup === true,
       signupDomains: cleanDomains(input.signupDomains ?? old.signupDomains),
       requireApproval: input.requireApproval === true,
+      publicUrl: /^https?:\/\/[^\s/"'<>]+$/i.test(String(input.publicUrl ?? '')) ? String(input.publicUrl).replace(/\/$/, '') : old.publicUrl,
       passkeys: input.passkeys !== false,
       sso,
     };
@@ -123,7 +125,16 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
 
   // ---------- helpers ----------
 
-  const baseUrl = (req: Request) => (process.env.PUBLIC_URL?.replace(/\/$/, '') ?? `${req.protocol}://${req.get('host')}`);
+  /** The configured public address (env or admin setting), if any. */
+  const trustedBase = () => process.env.PUBLIC_URL?.replace(/\/$/, '') || settings().publicUrl || undefined;
+  /** For SSO redirects and passkeys the browser/provider re-checks the origin, so the Host header is an acceptable fallback. */
+  const baseUrl = (req: Request) => trustedBase() ?? `${req.protocol}://${req.get('host')}`;
+  /** Links in emails must never come from the Host header (an attacker could point reset links at their own site). */
+  const mailBase = () => {
+    const b = trustedBase();
+    if (!b) throw new StoreError('error.noPublicUrl');
+    return b;
+  };
 
   const mail = async (req: Request, kind: MailKind, to: string, link: string, name: string, lang: unknown) => {
     const s = settings();
@@ -138,7 +149,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
 
   const sendVerification = async (req: Request, user: User, email: string, lang: unknown, kind: MailKind = 'verify') => {
     const token = store.createEmailToken(user.id, 'verify', email, 24);
-    await mail(req, kind, email, `${baseUrl(req)}/#/verify?token=${token}`, user.displayName, lang);
+    await mail(req, kind, email, `${mailBase()}/#/verify?token=${token}`, user.displayName, lang);
   };
 
   const signIn = (user: User) => ({ token: store.createSession(user.id), user });
@@ -148,7 +159,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
     if (!smtpReady(settings().smtp)) return;
     const who = `${user.displayName} (${user.username}${user.email ? `, ${user.email}` : ''})`;
     for (const to of store.adminEmails()) {
-      mail(req, 'approval', to, `${baseUrl(req)}/#/users`, who, 'en').catch(() => {});
+      mail(req, 'approval', to, `${trustedBase() ?? ''}/#/users`, who, 'en').catch(() => {});
     }
   };
 
@@ -246,6 +257,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.post(
     '/register',
     limited(mailLimit),
+    V.body(V.registerSchema),
     wrap(async (req, res) => {
       const s = settings();
       if (!publicConfig().emailSignup) return res.status(403).json({ error: 'error.signupClosed' });
@@ -273,6 +285,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.post(
     '/resend',
     limited(mailLimit),
+    V.body(V.emailOnlySchema),
     wrap(async (req, res) => {
       const u = store.findUserByEmail(normalizeEmail(req.body?.email));
       if (u && u.pending && u.email) await sendVerification(req, u, u.email, req.body?.lang);
@@ -283,6 +296,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.post(
     '/verify-email',
     limited(authLimit),
+    V.body(V.tokenSchema),
     wrap((req, res) => {
       const t = store.consumeEmailToken(req.body?.token, 'verify');
       const u = t && store.getUser(t.userId);
@@ -303,6 +317,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.post(
     '/forgot',
     limited(mailLimit),
+    V.body(V.emailOnlySchema),
     wrap(async (req, res) => {
       if (!smtpReady(settings().smtp)) return res.status(403).json({ error: 'error.noSmtp' });
       const login = String(req.body?.email ?? '').trim();
@@ -310,7 +325,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
       // Same answer whether or not the address exists.
       if (u && u.email && !u.disabled && (u.emailVerified || u.pending)) {
         const token = store.createEmailToken(u.id, 'reset', u.email, 1);
-        await mail(req, 'reset', u.email, `${baseUrl(req)}/#/reset?token=${token}`, u.displayName, req.body?.lang).catch((e) =>
+        await mail(req, 'reset', u.email, `${mailBase()}/#/reset?token=${token}`, u.displayName, req.body?.lang).catch((e) =>
           console.error(e),
         );
       }
@@ -321,6 +336,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.post(
     '/reset',
     limited(authLimit),
+    V.body(V.resetSchema),
     wrap((req, res) => {
       const password = String(req.body?.password ?? '');
       if (password.length < 8) throw new StoreError('error.weakPassword');
@@ -350,6 +366,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.post(
     '/passkey/verify',
     limited(authLimit),
+    V.body(V.passkeyVerifySchema),
     wrap(async (req, res) => {
       const challenge = authChallenges.take(req.body?.flowId);
       const response = req.body?.response as AuthenticationResponseJSON | undefined;
@@ -457,6 +474,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.post(
     '/sso/exchange',
     limited(authLimit),
+    V.body(V.codeSchema),
     wrap((req, res) => {
       const id = loginCodes.take(req.body?.code);
       const user = id && store.getUser(id);
@@ -474,6 +492,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   me.post(
     '/email',
     limited(mailLimit),
+    V.body(V.setEmailSchema),
     wrap(async (req, res) => {
       const email = req.body?.email ? normalizeEmail(req.body.email) : '';
       if (!email) return res.json(store.updateUser(req.user.id, { email: null }));
@@ -509,6 +528,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
 
   me.post(
     '/passkeys',
+    V.body(V.passkeyAddSchema),
     wrap(async (req, res) => {
       const challenge = regChallenges.take(req.user.id);
       const response = req.body?.response as RegistrationResponseJSON | undefined;
@@ -585,6 +605,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   admin.get('/settings', (_req, res) => res.json(maskedSettings()));
   admin.put(
     '/settings',
+    V.body(V.settingsSchema),
     wrap((req, res) => {
       saveSettings(req.body ?? {});
       res.json(maskedSettings());
@@ -593,10 +614,11 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   admin.post(
     '/settings/test-email',
     limited(mailLimit),
+    V.body(V.testEmailSchema),
     wrap(async (req, res) => {
       const to = normalizeEmail(req.body?.to);
       if (!EMAIL_RE.test(to)) throw new StoreError('error.badEmail');
-      await mail(req, 'test', to, baseUrl(req), req.user.displayName, req.body?.lang);
+      await mail(req, 'test', to, mailBase(), req.user.displayName, req.body?.lang);
       res.json({ ok: true });
     }),
   );

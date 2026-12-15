@@ -49,9 +49,9 @@ export function Reports() {
               <span>
                 👥 {r.playerCount} {t('reports.players')}
               </span>
-              <a className="btn small" href={api.reportCsvUrl(r.id)}>
+              <button className="btn small" onClick={() => void api.downloadReportCsv(r.id)}>
                 ⬇ CSV
-              </a>
+              </button>
               <button
                 className="btn small btn-danger"
                 onClick={() => confirm(t('common.confirmDelete')) && api.deleteReport(r.id).then(load)}
@@ -86,9 +86,9 @@ export function ReportDetail({ id }: { id: string }) {
           <h1>{r.quizTitle}</h1>
           <p className="muted">{new Date(r.playedAt).toLocaleString(lang)}</p>
         </div>
-        <a className="btn btn-primary" href={api.reportCsvUrl(r.id)}>
+        <button className="btn btn-primary" onClick={() => void api.downloadReportCsv(r.id)}>
           ⬇ {t('reports.csv')}
-        </a>
+        </button>
       </div>
       <div className="card table-wrap">
         <table>

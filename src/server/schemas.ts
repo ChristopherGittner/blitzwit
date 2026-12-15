@@ -1,0 +1,205 @@
+/**
+ * zod schemas for every request body and socket payload the server accepts.
+ *
+ * They check structure, types and size limits at the edge and drop unknown fields.
+ * Deeper normalisation (defaults, clamping, type-specific rules) still happens in
+ * sanitizeQuiz / the game engine; the schemas make sure only well-formed data gets there.
+ */
+import type { NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
+import { MAX_CHOICES, MAX_QUESTIONS } from '../shared/quiz.js';
+import { MUSIC, QUESTION_TYPES, THEMES } from '../shared/types.js';
+
+// ---------- building blocks ----------
+
+const s = (max: number) => z.string().max(max);
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const finite = z.number().finite();
+export const password = z.string().min(1).max(200);
+export const newPassword = z.string().min(8).max(200);
+export const email = z.string().trim().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+const username = z.string().trim().min(3).max(32);
+const displayName = s(40).optional();
+const lang = z.enum(['en', 'de']).optional();
+
+/**
+ * Image and media URLs: our own uploads/samples or http(s) links.
+ * No javascript:, data:, quotes or parentheses (they end up in CSS url() and <img src>).
+ */
+export const mediaUrl = z
+  .string()
+  .max(500)
+  .refine((u) => u === '' || /^(\/uploads\/|\/samples\/|https?:\/\/)[^\s"'()<>\\]*$/i.test(u), 'bad url');
+
+// ---------- quizzes ----------
+
+const choice = z.object({ text: s(120).optional(), correct: z.boolean().optional(), image: mediaUrl.optional() });
+
+export const questionSchema = z.object({
+  id: s(40).optional(),
+  type: z.enum(QUESTION_TYPES as [string, ...string[]]),
+  text: s(300).optional(),
+  body: s(1000).optional(),
+  image: mediaUrl.optional(),
+  imageEffect: z.enum(['none', 'reveal']).optional(),
+  video: z
+    .object({ url: z.string().max(500).regex(/^(https?:\/\/[^\s"'<>]*)?$/i), start: finite.optional(), end: finite.optional() })
+    .optional(),
+  timeLimit: finite.optional(),
+  points: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+  choices: z.array(choice).max(MAX_CHOICES).optional(),
+  accepted: z.array(s(60)).max(10).optional(),
+  slider: z.object({ min: finite, max: finite, step: finite, answer: finite, tolerance: finite }).partial().optional(),
+  scale: z.object({ steps: finite, minLabel: s(40), maxLabel: s(40) }).partial().optional(),
+  pinArea: z.object({ x: finite, y: finite, r: finite }).partial().optional(),
+  maxIdeas: finite.optional(),
+});
+
+export const quizSchema = z.object({
+  title: s(120).optional(),
+  description: s(500).optional(),
+  cover: mediaUrl.optional(),
+  theme: z.enum(THEMES as [string, ...string[]]).optional(),
+  questions: z.array(questionSchema).max(MAX_QUESTIONS).optional(),
+  shared: z.boolean().optional(),
+});
+
+// ---------- auth & users ----------
+
+export const setupSchema = z.object({ username, password: newPassword, displayName });
+export const loginSchema = z.object({ username: s(254), password });
+export const updateMeSchema = z.object({ displayName, password: newPassword.optional(), currentPassword: password.optional() });
+export const tokenNameSchema = z.object({ name: s(60).optional() });
+export const createUserSchema = z.object({
+  username,
+  password: newPassword,
+  displayName,
+  role: z.enum(['admin', 'host']).optional(),
+  email: email.optional(),
+});
+export const updateUserSchema = z.object({
+  displayName,
+  role: z.enum(['admin', 'host']).optional(),
+  disabled: z.boolean().optional(),
+  password: newPassword.optional(),
+  email: z.union([email, z.literal('')]).optional(),
+  approve: z.literal(true).optional(),
+});
+
+export const registerSchema = z.object({
+  email,
+  username,
+  password: newPassword,
+  displayName,
+  lang,
+  website: s(200).optional(),
+  fillMs: finite.optional(),
+});
+export const emailOnlySchema = z.object({ email: s(254), lang });
+export const tokenSchema = z.object({ token: s(200) });
+export const resetSchema = z.object({ token: s(200), password: newPassword });
+export const codeSchema = z.object({ code: s(200) });
+export const setEmailSchema = z.object({ email: z.union([email, z.literal('')]), lang });
+export const passkeyVerifySchema = z.object({ flowId: s(100), response: z.object({ id: s(1500) }).passthrough() });
+export const passkeyAddSchema = z.object({ response: z.object({ id: s(1500) }).passthrough(), name: s(60).optional() });
+export const testEmailSchema = z.object({ to: email, lang });
+
+const domains = z.array(s(253)).max(50);
+export const settingsSchema = z.object({
+  smtp: z
+    .object({
+      host: s(200),
+      port: finite,
+      security: z.enum(['tls', 'starttls', 'none']),
+      user: s(200),
+      password: s(500).optional(),
+      from: s(200),
+    })
+    .nullable(),
+  emailSignup: z.boolean(),
+  signupDomains: domains,
+  requireApproval: z.boolean(),
+  passkeys: z.boolean(),
+  publicUrl: z.string().max(300).regex(/^(https?:\/\/[^\s/"'<>]+)?$/i).optional(),
+  sso: z
+    .array(
+      z.object({
+        id: s(30),
+        name: s(40),
+        issuer: z.string().max(300).regex(/^(https?:\/\/[^\s"'<>]*)?$/i),
+        clientId: s(300),
+        clientSecret: s(1000).optional(),
+        autoCreate: z.boolean(),
+        allowedDomains: domains,
+        enabled: z.boolean(),
+      }),
+    )
+    .max(10),
+});
+
+// ---------- challenges ----------
+
+export const createChallengeSchema = z.object({ quizId: id, deadline: s(40), options: z.record(z.string(), z.unknown()).optional() });
+export const challengeJoinSchema = z.object({ name: s(40), avatar: s(16).optional() });
+export const challengeStepSchema = z.object({ token: s(100) });
+
+
+// ---------- socket payloads ----------
+
+const gameOptions = z
+  .object({
+    shuffleAnswers: z.boolean(),
+    streakBonus: z.boolean(),
+    showTextOnDevices: z.boolean(),
+    nicknameGenerator: z.boolean(),
+    wordFilter: z.boolean(),
+    teamMode: z.boolean(),
+    teamCount: z.number().int(),
+    music: z.enum(MUSIC as [string, ...string[]]),
+  })
+  .partial();
+
+const pin = z.string().regex(/^\d{6}$/);
+
+/** The exact shape depends on the question type; the game checks that with validAnswerShape. */
+export const answerSchema = z.union([
+  z.object({ kind: z.literal('choice'), indices: z.array(z.number().int()).max(MAX_CHOICES) }),
+  z.object({ kind: z.literal('text'), value: s(300) }),
+  z.object({ kind: z.literal('number'), value: finite }),
+  z.object({ kind: z.literal('order'), order: z.array(z.number().int()).max(MAX_CHOICES) }),
+  z.object({ kind: z.literal('point'), x: finite, y: finite }),
+  z.object({ kind: z.literal('ideas'), values: z.array(s(80)).max(3) }),
+]);
+// Slides are "answered" with null in self-paced challenges.
+export const challengeAnswerSchema = z.object({ token: s(100), index: z.number().int().min(0).max(MAX_QUESTIONS), answer: answerSchema.nullable() });
+export const socketSchemas = {
+  hostCreate: z.object({ quizId: id, options: gameOptions.optional() }),
+  hostResume: z.object({ pin, hostToken: s(100) }),
+  hostKick: z.object({ playerId: s(64) }),
+  hostLock: z.object({ locked: z.boolean() }),
+  pinCheck: z.object({ pin: s(10) }),
+  playerJoin: z.object({ pin: s(10), name: s(40).optional(), token: s(100).optional(), avatar: s(16).optional(), team: z.number().int().min(-1).max(8).optional() }),
+  playerAnswer: z.object({
+    questionIndex: z.number().int().min(0).max(MAX_QUESTIONS),
+    answer: answerSchema,
+  }),
+  playerVote: z.object({ ids: z.array(s(64)).max(10) }),
+};
+
+// ---------- helpers ----------
+
+/** Express middleware: validate req.body, replace it with the parsed (stripped) value, or answer 400. */
+export const body =
+  <T extends z.ZodType>(schema: T) =>
+  (req: Request, res: Response, next: NextFunction) => {
+    const r = schema.safeParse(req.body ?? {});
+    if (!r.success) return res.status(400).json({ error: 'error.badRequest', issues: r.error.issues.slice(0, 5).map((i) => ({ path: i.path.join('.'), message: i.message })) });
+    req.body = r.data;
+    next();
+  };
+
+/** Parse a socket payload; undefined when invalid. */
+export function parsePayload<T extends z.ZodType>(schema: T, payload: unknown): z.infer<T> | undefined {
+  const r = schema.safeParse(payload ?? {});
+  return r.success ? r.data : undefined;
+}

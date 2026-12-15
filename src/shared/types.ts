@@ -481,6 +481,11 @@ export interface AuthSettings {
   emailSignup: boolean;
   /** If set, only these email domains may sign up. */
   signupDomains: string[];
+  /**
+   * The address people use to open Blitzwit, e.g. https://quiz.example.com.
+   * Links in emails are built from it (never from the request's Host header). PUBLIC_URL env wins.
+   */
+  publicUrl?: string;
   /** New self-registered accounts (email or SSO) must be approved by an admin. */
   requireApproval: boolean;
   passkeys: boolean;

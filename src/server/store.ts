@@ -638,7 +638,9 @@ export const canView = (user: User, ownerId: string | undefined, shared?: boolea
 /** CSV with a UTF-8 BOM and semicolons, which Excel opens correctly in both EN and DE locales. */
 export function reportToCsv(r: Report): string {
   const esc = (v: string | number) => {
-    const s = String(v);
+    let s = String(v);
+    // Spreadsheet formula injection: a cell starting with = + - @ (or tab/CR) would run as a formula in Excel.
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = ['Rank', 'Player', 'Team', 'Score', 'Correct'];

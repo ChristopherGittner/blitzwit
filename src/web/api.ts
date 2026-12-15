@@ -112,7 +112,17 @@ export const api = {
   reports: () => req<ReportSummary[]>('GET', '/api/reports'),
   report: (id: string) => req<Report>('GET', `/api/reports/${id}`),
   deleteReport: (id: string) => req<void>('DELETE', `/api/reports/${id}`),
-  reportCsvUrl: (id: string) => `/api/reports/${id}/csv?token=${encodeURIComponent(session.get())}`,
+  /** Download via fetch so the token stays in a header (never in URLs, logs or history). */
+  downloadReportCsv: async (id: string) => {
+    const res = await fetch(`/api/reports/${id}/csv`, { headers: { authorization: `Bearer ${session.get()}` } });
+    if (!res.ok) throw new ApiError(res.status, 'error.generic');
+    const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'report.csv';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = decodeURIComponent(name);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
   challenges: () => req<ChallengeSummary[]>('GET', '/api/challenges'),
   createChallenge: (quizId: string, deadline: string) => req<{ id: string }>('POST', '/api/challenges', { quizId, deadline }),
   closeChallenge: (id: string) => req<void>('POST', `/api/challenges/${id}/close`),

@@ -41,7 +41,7 @@ export function Settings() {
     api
       .adminSettings()
       .then((x) => {
-        setS(x);
+        setS({ ...x, publicUrl: x.publicUrl || window.location.origin });
         setSmtpOn(!!x.smtp);
       })
       .catch((e) => setMsg(e.message));
@@ -117,6 +117,12 @@ export function Settings() {
           </button>
         </div>
       </div>
+
+      <section className="card stack left settings-section">
+        <h3>🌍 {t('settings.publicUrl')}</h3>
+        <p className="muted">{t('settings.publicUrlHint')}</p>
+        <input className="input" placeholder="https://quiz.example.com" value={s.publicUrl ?? ''} onChange={(e) => set({ publicUrl: e.target.value.trim() })} />
+      </section>
 
       <section className="card stack left settings-section">
         <h3>✉️ {t('settings.smtp')}</h3>
