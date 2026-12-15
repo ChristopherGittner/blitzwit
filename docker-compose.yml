@@ -1,0 +1,16 @@
+services:
+  blitzwit:
+    image: blitzwit:latest
+    build: .
+    container_name: blitzwit
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Protects the quiz editor and hosting. Players never need it.
+      ADMIN_PASSWORD: change-me
+    volumes:
+      - blitzwit-data:/data
+
+volumes:
+  blitzwit-data:

@@ -1,0 +1,30 @@
+# Third-party notices
+
+## Audio
+
+No audio files are shipped. All music loops (lobby, question, podium) and sound effects
+(join pop, tick, correct, wrong, reveal, whoosh, drumroll, fanfare) are generated at runtime
+by `src/web/audio.ts` with the Web Audio API. Melodies, patterns and sounds are original
+to Blitzwit and covered by the project's MIT license.
+
+## Art
+
+The logo, favicon, answer shapes (star, bolt, heart, drop, leaf, moon) and backdrop are
+original SVG/CSS made for Blitzwit (MIT). Emoji are rendered by the user's system font.
+
+## Fonts
+
+| Component | License | Source |
+| --- | --- | --- |
+| Fredoka (via `@fontsource/fredoka`) | SIL Open Font License 1.1 | https://github.com/hafontia-zz/Fredoka |
+
+## Runtime libraries
+
+| Package | License |
+| --- | --- |
+| express | MIT |
+| socket.io / socket.io-client | MIT |
+| react / react-dom | MIT |
+| qrcode | MIT |
+
+Run `npx license-checker --production --summary` for the full transitive list.
