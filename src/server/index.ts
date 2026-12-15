@@ -29,7 +29,7 @@ import * as V from './schemas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data');
-const VERSION = process.env.npm_package_version ?? '0.2.0';
+const VERSION = process.env.npm_package_version ?? '0.3.0';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // dist/server/server/index.js -> dist/web
 const WEB_DIR = process.env.WEB_DIR ?? path.resolve(here, '../../web');
