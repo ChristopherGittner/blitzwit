@@ -1,27 +1,52 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import type { Answer, PlayerView, PublicQuestion } from '../../shared/types';
+import { AVATARS, type Answer, type PlayerView, type PublicQuestion, type ThemeId } from '../../shared/types';
 import { connect, emitAck } from '../api';
 import { audio } from '../audio';
-import { choiceLabel, Confetti, Logo, Shape, SoundToggles, TILE_COLORS } from '../components';
+import {
+  AvatarPicker,
+  choiceLabel,
+  Confetti,
+  Logo,
+  npsColor,
+  PinImage,
+  Shape,
+  SoundToggles,
+  TEAM_COLORS,
+  TEAM_ICONS,
+  TeamBadge,
+  TILE_COLORS,
+  useTheme,
+} from '../components';
 import { useI18n } from '../i18n';
 import { go, queryParam } from '../App';
 
 type JoinAck = { ok: true; playerId: string; token: string; name: string } | { ok: false; error: string };
+type PinCheck = {
+  ok: boolean;
+  error?: string;
+  nicknameGenerator?: boolean;
+  teamMode?: boolean;
+  teamCount?: number;
+  theme?: ThemeId;
+};
 
 const tokenKey = (pin: string) => `bw.player.${pin}`;
+const randomAvatar = () => AVATARS[Math.floor(Math.random() * AVATARS.length)];
 
 export function Play() {
   const { t } = useI18n();
   const pin = queryParam('pin') ?? '';
   const socketRef = useRef<Socket | undefined>(undefined);
   const [view, setView] = useState<PlayerView>();
-  const [needsName, setNeedsName] = useState(false);
-  const [generated, setGenerated] = useState(false);
+  const [check, setCheck] = useState<PinCheck>();
   const [name, setName] = useState('');
+  const [avatar, setAvatar] = useState(() => localStorage.getItem('bw.avatar') ?? randomAvatar());
+  const [team, setTeam] = useState(-1);
   const [error, setError] = useState('');
   const [ended, setEnded] = useState<'' | 'kicked' | 'closed'>('');
   const [connected, setConnected] = useState(true);
+  useTheme(view?.theme ?? check?.theme);
 
   useEffect(() => {
     if (!pin) return go('/');
@@ -35,23 +60,19 @@ export function Play() {
         localStorage.removeItem(tokenKey(pin));
         if (res.error === 'error.kicked') return setEnded('kicked');
       }
-      const check = await emitAck<{ ok: boolean; error?: string; nicknameGenerator?: boolean }>(s, 'pin:check', { pin });
-      if (!check.ok) {
-        setError(check.error ?? 'error.noGame');
+      const c = await emitAck<PinCheck>(s, 'pin:check', { pin });
+      if (!c.ok) {
+        setError(c.error ?? 'error.noGame');
         return;
       }
-      setGenerated(!!check.nicknameGenerator);
-      setNeedsName(true);
+      setCheck(c);
     };
     s.on('connect', () => {
       setConnected(true);
       void tryJoin();
     });
     s.on('disconnect', () => setConnected(false));
-    s.on('player:state', (v: PlayerView) => {
-      setNeedsName(false);
-      setView(v);
-    });
+    s.on('player:state', (v: PlayerView) => setView(v));
     s.on('player:kicked', () => {
       localStorage.removeItem(tokenKey(pin));
       setEnded('kicked');
@@ -69,7 +90,8 @@ export function Play() {
   const join = async (e: React.FormEvent) => {
     e.preventDefault();
     const s = socketRef.current!;
-    const res = await emitAck<JoinAck>(s, 'player:join', { pin, name });
+    localStorage.setItem('bw.avatar', avatar);
+    const res = await emitAck<JoinAck>(s, 'player:join', { pin, name, avatar, team: team >= 0 ? team : undefined });
     if (res.ok) {
       localStorage.setItem(tokenKey(pin), res.token);
       audio.sfx('join');
@@ -86,7 +108,7 @@ export function Play() {
       else audio.sfx(view.result.correct ? 'correct' : 'wrong');
       navigator.vibrate?.(view.result.correct ? 60 : [80, 60, 80]);
     }
-    if (view.phase === 'question') audio.sfx('whoosh');
+    if (view.phase === 'question' || view.phase === 'vote') audio.sfx('whoosh');
     if (view.phase === 'podium') audio.sfx('fanfare');
   }, [view]);
 
@@ -108,9 +130,9 @@ export function Play() {
     return (
       <div className="center-screen">
         <Logo size={72} />
-        {needsName ? (
+        {check ? (
           <form className="card join-card pop-in" onSubmit={join}>
-            {generated ? (
+            {check.nicknameGenerator ? (
               <p>{t('home.generatedName')}</p>
             ) : (
               <input
@@ -125,8 +147,28 @@ export function Play() {
                 }}
               />
             )}
+            <strong>{t('play.pickAvatar')}</strong>
+            <AvatarPicker value={avatar} onChange={setAvatar} />
+            {check.teamMode && (
+              <>
+                <strong>{t('play.pickTeam')}</strong>
+                <div className="team-pick">
+                  {Array.from({ length: check.teamCount ?? 2 }, (_, i) => (
+                    <button
+                      type="button"
+                      key={i}
+                      className={team === i ? 'active' : ''}
+                      style={{ background: TEAM_COLORS[i] }}
+                      onClick={() => setTeam(team === i ? -1 : i)}
+                    >
+                      {TEAM_ICONS[i]} {t(`team.${i}`)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {error && <p className="error">{t(error)}</p>}
-            <button className="btn btn-primary btn-big" disabled={!generated && !name.trim()}>
+            <button className="btn btn-primary btn-big" disabled={!check.nicknameGenerator && !name.trim()}>
               {t('home.go')}
             </button>
           </form>
@@ -160,7 +202,10 @@ export function Play() {
         <PlayerPhase view={view} socket={socketRef.current!} />
       </main>
       <footer className="player-foot">
-        <span className="name">{view.name}</span>
+        <span className="name">
+          {view.avatar} {view.name}
+        </span>
+        {view.team !== undefined && <TeamBadge team={view.team} />}
         <span className="score">{view.score.toLocaleString()}</span>
       </footer>
     </div>
@@ -181,7 +226,9 @@ function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
         <div className="stack center pop-in">
           <h1 className="wobble">{t('play.youreIn')}</h1>
           <p>{t('play.seeName')}</p>
-          <div className="name-tag bounce">{view.name}</div>
+          <div className="big-avatar bounce">{view.avatar}</div>
+          <div className="name-tag">{view.name}</div>
+          {view.team !== undefined && <TeamBadge team={view.team} big />}
         </div>
       );
     case 'getready':
@@ -200,16 +247,27 @@ function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
         </div>
       );
     case 'question':
-      if (view.answered) {
+      if (view.question?.type === 'slide') {
         return (
           <div className="stack center pop-in">
-            <div className="locked-in">⚡</div>
-            <h2>{t('play.answered')}</h2>
-            <p className="pulse">{t('play.waitingOthers')}</p>
+            <div className="locked-in">👀</div>
+            <h2>{t('play.lookAtScreen')}</h2>
+            {view.showText && <p>{view.question.text}</p>}
           </div>
         );
       }
-      return <AnswerInput key={view.questionIndex} view={view} socket={socket} />;
+      if (view.answered) return <LockedIn />;
+      return (
+        <AnswerForm
+          key={view.questionIndex}
+          q={view.question!}
+          showText={view.showText}
+          onSubmit={(answer) => emitAck(socket, 'player:answer', { questionIndex: view.questionIndex, answer })}
+        />
+      );
+    case 'vote':
+      if (view.voted || !view.voteIdeas?.length) return <LockedIn text={view.voted ? 'play.voted' : 'play.lookAtScreen'} />;
+      return <VoteForm ideas={view.voteIdeas} onVote={(ids) => emitAck(socket, 'player:vote', { ids })} />;
     case 'reveal':
       return <RevealCard view={view} />;
     case 'scoreboard':
@@ -218,18 +276,35 @@ function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
           <div className="rank-badge">#{view.rank}</div>
           <h2>{t('play.place', { rank: view.rank })}</h2>
           <p>{view.ahead ? t('play.behind', { gap: view.ahead.gap.toLocaleString(), name: view.ahead.name }) : t('play.top')}</p>
+          {view.teamRank && <p>{t('play.teamPlace', { rank: view.teamRank })}</p>}
         </div>
       );
     case 'podium':
       return (
         <div className="stack center pop-in">
-          <Confetti active={view.rank <= 3} />
+          <Confetti active={view.rank <= 3 || view.teamRank === 1} />
           <p>{t('play.final')}</p>
-          <div className={`rank-badge big medal-${Math.min(view.rank, 4)}`}>{view.rank <= 3 ? ['🥇', '🥈', '🥉'][view.rank - 1] : `#${view.rank}`}</div>
-          <h2>{view.score.toLocaleString()} {t('common.points')}</h2>
+          <div className={`rank-badge big medal-${Math.min(view.rank, 4)}`}>
+            {view.rank <= 3 ? ['🥇', '🥈', '🥉'][view.rank - 1] : `#${view.rank}`}
+          </div>
+          <h2>
+            {view.score.toLocaleString()} {t('common.points')}
+          </h2>
+          {view.teamRank && <p>{t('play.teamPlace', { rank: view.teamRank })}</p>}
         </div>
       );
   }
+}
+
+function LockedIn({ text = 'play.answered' }: { text?: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="stack center pop-in">
+      <div className="locked-in">⚡</div>
+      <h2>{t(text)}</h2>
+      <p className="pulse">{t('play.waitingOthers')}</p>
+    </div>
+  );
 }
 
 function RevealCard({ view }: { view: PlayerView }) {
@@ -240,7 +315,7 @@ function RevealCard({ view }: { view: PlayerView }) {
   if (!r.neutral) title = !r.answered ? t('play.timeUp') : r.correct ? t('play.correct') : t('play.wrong');
   return (
     <div className="stack center pop-in">
-      <div className="result-icon">{r.neutral ? '🗳️' : r.correct ? '✔' : '✖'}</div>
+      <div className="result-icon">{r.neutral ? '💬' : r.correct ? '✔' : '✖'}</div>
       <h1>{title}</h1>
       {!r.neutral && r.streak > 1 && (
         <div className="streak">
@@ -253,28 +328,78 @@ function RevealCard({ view }: { view: PlayerView }) {
   );
 }
 
-function AnswerInput({ view, socket }: { view: PlayerView; socket: Socket }) {
-  const q = view.question!;
+function VoteForm({ ideas, onVote }: { ideas: { id: number; text: string }[]; onVote: (ids: number[]) => void }) {
+  const { t } = useI18n();
+  const [picked, setPicked] = useState<number[]>([]);
+  const max = Math.min(3, ideas.length);
+  return (
+    <div className="answer-area">
+      <h2 className="q-text-small">{t('host.voting')}</h2>
+      <p className="hint">{t('play.voteHint', { n: max })}</p>
+      <div className="vote-list">
+        {ideas.map((i) => (
+          <button
+            key={i.id}
+            className={`vote-item ${picked.includes(i.id) ? 'picked' : ''}`}
+            onClick={() =>
+              setPicked((p) => (p.includes(i.id) ? p.filter((x) => x !== i.id) : p.length < max ? [...p, i.id] : p))
+            }
+          >
+            {picked.includes(i.id) ? '⭐ ' : ''}
+            {i.text}
+          </button>
+        ))}
+      </div>
+      <button className="btn btn-primary btn-big" disabled={!picked.length} onClick={() => onVote(picked)}>
+        {t('play.submit')}
+      </button>
+    </div>
+  );
+}
+
+/** All answer inputs; used by live games and self-paced challenges. */
+export function AnswerForm({
+  q,
+  showText,
+  onSubmit,
+}: {
+  q: PublicQuestion;
+  showText: boolean;
+  onSubmit: (a: Answer) => Promise<unknown> | void;
+}) {
   const { t } = useI18n();
   const [error, setError] = useState('');
   const send = async (answer: Answer) => {
     audio.sfx('click');
-    const res = await emitAck<{ ok: boolean; error?: string }>(socket, 'player:answer', {
-      questionIndex: view.questionIndex,
-      answer,
-    });
-    if (!res.ok) setError(res.error ?? 'error.generic');
+    const res = (await onSubmit(answer)) as { ok?: boolean; error?: string } | undefined;
+    if (res && res.ok === false) setError(res.error ?? 'error.generic');
   };
+  const pinTypes = q.type === 'pin' || q.type === 'droppin';
   return (
     <div className="answer-area">
-      {view.showText && <h2 className="q-text-small">{q.text}</h2>}
+      {(showText || pinTypes) && <h2 className="q-text-small">{q.text}</h2>}
       {error && <p className="error">{t(error)}</p>}
       {(q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll') && (
-        <ChoiceTiles q={q} showText={view.showText} onSubmit={(indices) => send({ kind: 'choice', indices })} />
+        <ChoiceTiles q={q} showText={showText} onSubmit={(indices) => send({ kind: 'choice', indices })} />
       )}
-      {q.type === 'typeanswer' && <TypeAnswer onSubmit={(value) => send({ kind: 'text', value })} />}
+      {q.type === 'typeanswer' && <TextAnswer max={60} onSubmit={(value) => send({ kind: 'text', value })} />}
+      {q.type === 'wordcloud' && <TextAnswer max={40} onSubmit={(value) => send({ kind: 'text', value })} />}
+      {q.type === 'openended' && <TextAnswer max={250} multiline onSubmit={(value) => send({ kind: 'text', value })} />}
       {q.type === 'slider' && <SliderAnswer q={q} onSubmit={(value) => send({ kind: 'number', value })} />}
       {q.type === 'order' && <OrderAnswer q={q} onSubmit={(order) => send({ kind: 'order', order })} />}
+      {pinTypes && q.image && <PinAnswer src={q.image} onSubmit={(p) => send({ kind: 'point', ...p })} />}
+      {q.type === 'scale' && q.scale && (
+        <ScaleAnswer
+          values={Array.from({ length: q.scale.steps }, (_, i) => i + 1)}
+          minLabel={q.scale.minLabel}
+          maxLabel={q.scale.maxLabel}
+          onSubmit={(value) => send({ kind: 'number', value })}
+        />
+      )}
+      {q.type === 'nps' && (
+        <ScaleAnswer values={Array.from({ length: 11 }, (_, i) => i)} nps onSubmit={(value) => send({ kind: 'number', value })} />
+      )}
+      {q.type === 'brainstorm' && <IdeasAnswer max={q.maxIdeas ?? 1} onSubmit={(values) => send({ kind: 'ideas', values })} />}
     </div>
   );
 }
@@ -298,6 +423,7 @@ function ChoiceTiles({ q, showText, onSubmit }: { q: PublicQuestion; showText: b
             }}
           >
             <Shape index={i} size={showText ? 32 : 64} />
+            {showText && q.choiceImages[i] && <img className="tile-img" src={q.choiceImages[i]} alt="" />}
             {showText && <span>{choiceLabel(c, q.type, t)}</span>}
           </button>
         ))}
@@ -311,7 +437,7 @@ function ChoiceTiles({ q, showText, onSubmit }: { q: PublicQuestion; showText: b
   );
 }
 
-function TypeAnswer({ onSubmit }: { onSubmit: (v: string) => void }) {
+function TextAnswer({ onSubmit, max, multiline }: { onSubmit: (v: string) => void; max: number; multiline?: boolean }) {
   const { t } = useI18n();
   const [v, setV] = useState('');
   return (
@@ -322,7 +448,14 @@ function TypeAnswer({ onSubmit }: { onSubmit: (v: string) => void }) {
         if (v.trim()) onSubmit(v);
       }}
     >
-      <input className="big-input" autoFocus maxLength={60} placeholder={t('play.typeHere')} value={v} onChange={(e) => setV(e.target.value)} />
+      {multiline ? (
+        <textarea className="big-input" rows={4} autoFocus maxLength={max} placeholder={t('play.typeHere')} value={v} onChange={(e) => setV(e.target.value)} />
+      ) : (
+        <input className="big-input" autoFocus maxLength={max} placeholder={t('play.typeHere')} value={v} onChange={(e) => setV(e.target.value)} />
+      )}
+      <span className="muted small center">
+        {v.length}/{max}
+      </span>
       <button className="btn btn-primary btn-big" disabled={!v.trim()}>
         {t('play.submit')}
       </button>
@@ -388,6 +521,88 @@ function OrderAnswer({ q, onSubmit }: { q: PublicQuestion; onSubmit: (o: number[
           {t('play.submit')}
         </button>
       </div>
+    </div>
+  );
+}
+
+function PinAnswer({ src, onSubmit }: { src: string; onSubmit: (p: { x: number; y: number }) => void }) {
+  const { t } = useI18n();
+  const [p, setP] = useState<{ x: number; y: number }>();
+  return (
+    <div className="stack center">
+      <p className="hint">{t('play.tapImage')}</p>
+      <PinImage src={src} pick onPick={setP} mine={p} />
+      <button className="btn btn-primary btn-big" disabled={!p} onClick={() => p && onSubmit(p)}>
+        📍 {t('play.confirm')}
+      </button>
+    </div>
+  );
+}
+
+function ScaleAnswer({
+  values,
+  minLabel,
+  maxLabel,
+  nps,
+  onSubmit,
+}: {
+  values: number[];
+  minLabel?: string;
+  maxLabel?: string;
+  nps?: boolean;
+  onSubmit: (v: number) => void;
+}) {
+  const { t } = useI18n();
+  const [v, setV] = useState<number>();
+  const cols = nps ? 6 : Math.min(values.length, 5);
+  return (
+    <div className="stack">
+      <div className="scale-buttons" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
+        {values.map((n, i) => (
+          <button
+            key={n}
+            className={v === n ? 'active' : ''}
+            style={{ background: nps ? npsColor(n) : TILE_COLORS[i % TILE_COLORS.length] }}
+            onClick={() => setV(n)}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      {(minLabel || maxLabel || nps) && (
+        <div className="scale-labels">
+          <span>{nps ? '😞 0' : minLabel}</span>
+          <span>{nps ? '10 😍' : maxLabel}</span>
+        </div>
+      )}
+      <button className="btn btn-primary btn-big" disabled={v === undefined} onClick={() => v !== undefined && onSubmit(v)}>
+        {t('play.submit')}
+      </button>
+    </div>
+  );
+}
+
+function IdeasAnswer({ max, onSubmit }: { max: number; onSubmit: (v: string[]) => void }) {
+  const { t } = useI18n();
+  const [ideas, setIdeas] = useState<string[]>(() => Array(max).fill(''));
+  const filled = ideas.map((i) => i.trim()).filter(Boolean);
+  return (
+    <div className="stack">
+      <div className="idea-inputs">
+        {ideas.map((v, i) => (
+          <input
+            key={i}
+            className="big-input"
+            maxLength={80}
+            placeholder={`💡 ${t('play.ideaPlaceholder')} ${max > 1 ? i + 1 : ''}`}
+            value={v}
+            onChange={(e) => setIdeas((all) => all.map((x, j) => (j === i ? e.target.value : x)))}
+          />
+        ))}
+      </div>
+      <button className="btn btn-primary btn-big" disabled={!filled.length} onClick={() => onSubmit(filled)}>
+        {t('play.submit')}
+      </button>
     </div>
   );
 }

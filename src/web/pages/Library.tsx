@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_OPTIONS, type GameOptions, type QuizSummary } from '../../shared/types';
+import { DEFAULT_OPTIONS, MUSIC, TEAM_COUNT_MAX, type GameOptions, type MusicId, type QuizSummary } from '../../shared/types';
 import { api, connect, emitAck } from '../api';
+import QRCode from 'qrcode';
+import { audio } from '../audio';
 import { LangSwitch, Logo, Modal } from '../components';
 import { useI18n } from '../i18n';
 import { go } from '../App';
@@ -10,6 +12,7 @@ export function Library() {
   const [quizzes, setQuizzes] = useState<QuizSummary[]>();
   const [error, setError] = useState('');
   const [hosting, setHosting] = useState<QuizSummary>();
+  const [assigning, setAssigning] = useState<QuizSummary>();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = () => api.quizzes().then(setQuizzes).catch((e) => setError(e.message));
@@ -49,6 +52,9 @@ export function Library() {
           <Logo size={40} />
         </a>
         <div className="row">
+          <a className="btn" href="#/challenges">
+            🏁 {t('challenges.title')}
+          </a>
           <a className="btn" href="#/reports">
             📊 {t('lib.reports')}
           </a>
@@ -86,7 +92,7 @@ export function Library() {
         <div className="quiz-grid">
           {quizzes.map((q, i) => (
             <div key={q.id} className="card quiz-card pop-in" style={{ animationDelay: `${i * 40}ms` }}>
-              <div className="quiz-cover" style={q.cover ? { backgroundImage: `url(${q.cover})` } : undefined}>
+              <div className={`quiz-cover swatch-${q.theme}`} style={q.cover ? { backgroundImage: `url(${q.cover})` } : undefined}>
                 <span className="pill">
                   {q.questionCount} {t('lib.questions')}
                 </span>
@@ -96,6 +102,9 @@ export function Library() {
               <div className="row wrap">
                 <button className="btn btn-primary" onClick={() => setHosting(q)}>
                   ▶ {t('lib.host')}
+                </button>
+                <button className="btn" onClick={() => setAssigning(q)}>
+                  🏁 {t('lib.assign')}
                 </button>
                 <a className="btn" href={`#/edit/${q.id}`}>
                   ✎ {t('lib.edit')}
@@ -121,6 +130,7 @@ export function Library() {
         </div>
       )}
       {hosting && <HostOptions quiz={hosting} onClose={() => setHosting(undefined)} />}
+      {assigning && <AssignDialog quiz={assigning} onClose={() => setAssigning(undefined)} />}
     </div>
   );
 }
@@ -152,18 +162,19 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
     go(`/live/${res.pin}`);
   };
 
-  const toggle = (k: keyof GameOptions) => (
+  const BOOL_KEYS = {
+    shuffleAnswers: 'host.shuffleAnswers',
+    streakBonus: 'host.streakBonus',
+    showTextOnDevices: 'host.showText',
+    nicknameGenerator: 'host.nicknameGenerator',
+    wordFilter: 'host.wordFilter',
+    teamMode: 'host.teamMode',
+  } as const;
+  const toggle = (k: keyof typeof BOOL_KEYS) => (
     <label className="switch-row" key={k}>
       <input type="checkbox" checked={opts[k]} onChange={(e) => setOpts({ ...opts, [k]: e.target.checked })} />
       <span className="switch" />
-      {t(
-        {
-          shuffleAnswers: 'host.shuffleAnswers',
-          streakBonus: 'host.streakBonus',
-          showTextOnDevices: 'host.showText',
-          nicknameGenerator: 'host.nicknameGenerator',
-        }[k],
-      )}
+      {t(BOOL_KEYS[k])}
     </label>
   );
 
@@ -172,7 +183,40 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
       <h2>{quiz.title}</h2>
       <h4>{t('host.options')}</h4>
       <div className="stack left">
-        {(['shuffleAnswers', 'streakBonus', 'showTextOnDevices', 'nicknameGenerator'] as const).map(toggle)}
+        {(Object.keys(BOOL_KEYS) as (keyof typeof BOOL_KEYS)[]).map(toggle)}
+        {opts.teamMode && (
+          <label className="field-inline">
+            {t('host.teams')}
+            <select className="select" value={opts.teamCount} onChange={(e) => setOpts({ ...opts, teamCount: Number(e.target.value) })}>
+              {Array.from({ length: TEAM_COUNT_MAX - 1 }, (_, i) => i + 2).map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="field-inline">
+          ♫ {t('host.music')}
+          <select
+            className="select"
+            value={opts.music}
+            onChange={(e) => {
+              const music = e.target.value as MusicId;
+              setOpts({ ...opts, music });
+              audio.unlock();
+              audio.setStyle(music);
+              audio.play('lobby');
+              window.setTimeout(() => audio.play(null), 4000);
+            }}
+          >
+            {MUSIC.map((m) => (
+              <option key={m} value={m}>
+                {t(`music.${m}`)}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       {error && <p className="error">{t(error)}</p>}
       <div className="row end">
@@ -183,6 +227,76 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
           ▶ {t('host.start')}
         </button>
       </div>
+    </Modal>
+  );
+}
+
+function defaultDeadline(): string {
+  const d = new Date(Date.now() + 7 * 24 * 3600_000);
+  d.setMinutes(0, 0, 0);
+  // datetime-local wants local time without zone.
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function AssignDialog({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void }) {
+  const { t } = useI18n();
+  const [deadline, setDeadline] = useState(defaultDeadline);
+  const [error, setError] = useState('');
+  const [link, setLink] = useState('');
+  const [qr, setQr] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const create = async () => {
+    try {
+      const res = await api.createChallenge(quiz.id, new Date(deadline).toISOString());
+      const url = `${window.location.origin}/#/c/${res.id}`;
+      setLink(url);
+      setQr(await QRCode.toDataURL(url, { margin: 1, width: 200, color: { dark: '#1B1D4D', light: '#FFFFFF' } }));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose}>
+      <h2>🏁 {t('assign.title')}</h2>
+      <p className="muted">{t('assign.hint')}</p>
+      <strong>{quiz.title}</strong>
+      {!link ? (
+        <>
+          <label className="field">
+            {t('assign.deadline')}
+            <input className="input" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+          </label>
+          {error && <p className="error">{t(error)}</p>}
+          <div className="row end">
+            <button className="btn" onClick={onClose}>
+              {t('common.cancel')}
+            </button>
+            <button className="btn btn-primary" onClick={create}>
+              {t('assign.create')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="stack center">
+          <strong>{t('assign.link')}</strong>
+          <div className="link-box">
+            <input className="input" readOnly value={link} onFocus={(e) => e.target.select()} />
+            <button
+              className="btn"
+              onClick={() => {
+                void navigator.clipboard?.writeText(link);
+                setCopied(true);
+              }}
+            >
+              {copied ? t('assign.copied') : t('assign.copy')}
+            </button>
+          </div>
+          {qr && <img className="qr" src={qr} alt="" />}
+        </div>
+      )}
     </Modal>
   );
 }

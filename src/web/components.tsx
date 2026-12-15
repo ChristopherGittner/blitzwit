@@ -1,3 +1,5 @@
+import { AVATARS, type PinArea, type PublicQuestion, type ThemeId } from '../shared/types';
+import { youtubeId } from '../shared/quiz';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { audio } from './audio';
 import { LANGS, useI18n } from './i18n';
@@ -202,4 +204,165 @@ export function Modal({ children, onClose }: { children: ReactNode; onClose: () 
 export function choiceLabel(text: string, type: string, t: (k: string) => string): string {
   if (type === 'truefalse') return text === 'true' ? t('common.true') : text === 'false' ? t('common.false') : text;
   return text;
+}
+
+// ---------- premium building blocks ----------
+
+
+/** Apply a quiz theme to the page while mounted. */
+export function useTheme(theme: ThemeId | undefined) {
+  useEffect(() => {
+    const cls = `theme-${theme ?? 'lagoon'}`;
+    document.body.classList.add(cls);
+    return () => document.body.classList.remove(cls);
+  }, [theme]);
+}
+
+export const TEAM_COLORS = ['#FFB400', '#00A8A8', '#7A5CFA', '#FF5E5B'];
+export const TEAM_ICONS = ['⚡', '🌊', '☄️', '🦊'];
+
+export function TeamBadge({ team, big = false }: { team: number; big?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <span className={`team-badge ${big ? 'big' : ''}`} style={{ background: TEAM_COLORS[team] }}>
+      {TEAM_ICONS[team]} {t(`team.${team}`)}
+    </span>
+  );
+}
+
+export function AvatarPicker({ value, onChange }: { value: string; onChange: (a: string) => void }) {
+  return (
+    <div className="avatar-grid">
+      {AVATARS.map((a) => (
+        <button type="button" key={a} className={`avatar-btn ${a === value ? 'active' : ''}`} onClick={() => onChange(a)}>
+          {a}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Image with optional pins/area overlay. In pick mode, taps report relative coordinates. */
+export function PinImage({
+  src,
+  points,
+  area,
+  pick,
+  onPick,
+  mine,
+}: {
+  src: string;
+  points?: { x: number; y: number; correct?: boolean }[];
+  area?: PinArea;
+  pick?: boolean;
+  onPick?: (p: { x: number; y: number }) => void;
+  mine?: { x: number; y: number };
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const click = (e: React.MouseEvent) => {
+    if (!pick || !onPick || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    onPick({
+      x: Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1),
+      y: Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1),
+    });
+  };
+  return (
+    <div ref={ref} className={`pin-image ${pick ? 'pickable' : ''}`} onClick={click}>
+      <img src={src} alt="" draggable={false} />
+      {area && (
+        <span
+          className="pin-area"
+          style={{
+            left: `${(area.x - area.r) * 100}%`,
+            top: `${(area.y - area.r) * 100}%`,
+            width: `${area.r * 200}%`,
+            height: `${area.r * 200}%`,
+          }}
+        />
+      )}
+      {points?.map((p, i) => (
+        <span
+          key={i}
+          className={`pin-dot pop-in ${p.correct === undefined ? '' : p.correct ? 'ok' : 'bad'}`}
+          style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, animationDelay: `${Math.min(i * 25, 1500)}ms` }}
+        />
+      ))}
+      {mine && <span className="pin-marker bounce" style={{ left: `${mine.x * 100}%`, top: `${mine.y * 100}%` }}>📍</span>}
+    </div>
+  );
+}
+
+export function WordCloud({ words }: { words: { text: string; count: number }[] }) {
+  const max = Math.max(1, ...words.map((w) => w.count));
+  // Put the biggest words in the middle.
+  const arranged: typeof words = [];
+  words.forEach((w, i) => (i % 2 ? arranged.push(w) : arranged.unshift(w)));
+  return (
+    <div className="word-cloud">
+      {arranged.map((w, i) => (
+        <span
+          key={w.text}
+          className="cloud-word pop-in"
+          style={{
+            fontSize: `${1 + (w.count / max) * 3}rem`,
+            color: TILE_COLORS[i % TILE_COLORS.length],
+            transform: `rotate(${(i % 3) - 1}deg)`,
+            animationDelay: `${i * 40}ms`,
+          }}
+        >
+          {w.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function ValueBars({ counts, labels, colors }: { counts: number[]; labels: string[]; colors?: string[] }) {
+  const max = Math.max(1, ...counts);
+  return (
+    <div className="value-bars">
+      {counts.map((n, i) => (
+        <div key={i} className="vbar-col">
+          <span className="bar-count">{n}</span>
+          <div className="vbar" style={{ height: `${(n / max) * 100}%`, background: colors?.[i] ?? TILE_COLORS[i % TILE_COLORS.length] }} />
+          <span className="vbar-label">{labels[i]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export const npsColor = (v: number) => (v <= 6 ? '#FF5E5B' : v <= 8 ? '#FFB400' : '#3DB54A');
+
+/** Question media: video, or image with optional slow reveal over the question time. */
+export function QuestionMedia({ q, playing, revealMs }: { q: PublicQuestion; playing: boolean; revealMs?: number }) {
+  if (q.video && playing) {
+    const id = youtubeId(q.video.url);
+    if (id) {
+      const params = new URLSearchParams({ autoplay: '1', rel: '0', modestbranding: '1', start: String(q.video.start) });
+      if (q.video.end > q.video.start) params.set('end', String(q.video.end));
+      return (
+        <iframe
+          className="q-video"
+          src={`https://www.youtube-nocookie.com/embed/${id}?${params}`}
+          allow="autoplay; encrypted-media; picture-in-picture"
+          allowFullScreen
+          title="video"
+        />
+      );
+    }
+    const end = q.video.end > q.video.start ? `,${q.video.end}` : '';
+    return <video className="q-video" src={`${q.video.url}#t=${q.video.start}${end}`} autoPlay controls playsInline />;
+  }
+  if (!q.image) return null;
+  const reveal = q.imageEffect === 'reveal' && revealMs !== undefined;
+  return (
+    <img
+      src={q.image}
+      alt=""
+      className={`q-image zoom-in ${reveal ? 'reveal-effect' : ''}`}
+      style={reveal ? { animationDuration: `0.6s, ${revealMs}ms` } : undefined}
+    />
+  );
 }

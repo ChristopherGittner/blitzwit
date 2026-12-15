@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MAX_CHOICES, newQuestion, randomId, TIME_LIMITS, validateForPlay, withTypeDefaults } from '../../shared/quiz';
-import { QUESTION_TYPES, type Question, type QuestionType, type Quiz } from '../../shared/types';
+import { IMAGE_TYPES, isScored, OPINION_TYPES, QUESTION_TYPES, SCORED_TYPES, THEMES, type Question, type QuestionType, type Quiz } from '../../shared/types';
 import { api } from '../api';
-import { choiceLabel, LangSwitch, Logo, Shape, TILE_COLORS } from '../components';
+import { choiceLabel, LangSwitch, Logo, PinImage, Shape, TILE_COLORS } from '../components';
 import { useI18n } from '../i18n';
 
 const TYPE_ICONS: Record<QuestionType, string> = {
@@ -12,7 +12,21 @@ const TYPE_ICONS: Record<QuestionType, string> = {
   slider: '🎚️',
   poll: '📊',
   order: '🧩',
+  pin: '📍',
+  scale: '📏',
+  nps: '🌡️',
+  droppin: '🗺️',
+  wordcloud: '☁️',
+  openended: '💬',
+  brainstorm: '💡',
+  slide: '🖼️',
 };
+
+const TYPE_GROUPS: [string, QuestionType[]][] = [
+  ['qg.scored', SCORED_TYPES],
+  ['qg.opinion', OPINION_TYPES],
+  ['qg.present', ['slide']],
+];
 
 export function Editor({ id }: { id: string }) {
   const { t } = useI18n();
@@ -116,11 +130,31 @@ export function Editor({ id }: { id: string }) {
           ))}
           <div className="add-q">
             <span>{t('edit.addQuestion')}</span>
-            <div className="type-grid">
-              {QUESTION_TYPES.map((type) => (
-                <button key={type} className="btn small" onClick={() => addQ(type)}>
-                  {TYPE_ICONS[type]} {t(`qt.${type}`)}
-                </button>
+            <div className="type-groups">
+              {TYPE_GROUPS.map(([label, types]) => (
+                <div key={label}>
+                  <h5>{t(label)}</h5>
+                  <div className="type-grid">
+                    {types.map((type) => (
+                      <button key={type} className="btn small" onClick={() => addQ(type)}>
+                        {TYPE_ICONS[type]} {t(`qt.${type}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="add-q">
+            <span>{t('edit.theme')}</span>
+            <div className="theme-swatches">
+              {THEMES.map((th) => (
+                <button
+                  key={th}
+                  title={t(`theme.${th}`)}
+                  className={`swatch swatch-${th} ${quiz.theme === th ? 'active' : ''}`}
+                  onClick={() => update((z) => ({ ...z, theme: th }))}
+                />
               ))}
             </div>
           </div>
@@ -198,13 +232,17 @@ function QuestionEditor({
     <div className="q-editor card pop-in">
       <div className="row space wrap">
         <select className="select" value={q.type} onChange={(e) => onChange(withTypeDefaults(q, e.target.value as QuestionType))}>
-          {QUESTION_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {TYPE_ICONS[type]} {t(`qt.${type}`)}
-            </option>
+          {TYPE_GROUPS.map(([label, types]) => (
+            <optgroup key={label} label={t(label)}>
+              {types.map((type) => (
+                <option key={type} value={type}>
+                  {TYPE_ICONS[type]} {t(`qt.${type}`)}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
-        <label className="field-inline">
+        {q.type !== 'slide' && <label className="field-inline">
           ⏱ {t('edit.timeLimit')}
           <select className="select" value={q.timeLimit} onChange={(e) => set('timeLimit', Number(e.target.value))}>
             {TIME_LIMITS.map((s) => (
@@ -213,8 +251,8 @@ function QuestionEditor({
               </option>
             ))}
           </select>
-        </label>
-        {q.type !== 'poll' && (
+        </label>}
+        {isScored(q.type) ? (
           <label className="field-inline">
             ⭐ {t('edit.points')}
             <select className="select" value={q.points} onChange={(e) => set('points', Number(e.target.value) as 0 | 1 | 2)}>
@@ -223,6 +261,8 @@ function QuestionEditor({
               <option value={0}>{t('edit.points0')}</option>
             </select>
           </label>
+        ) : (
+          q.type !== 'slide' && <span className="muted small">{t('edit.opinionHint')}</span>
         )}
         <div className="row">
           <button className="btn small" title={t('edit.moveUp')} onClick={() => onMove(-1)}>
@@ -248,13 +288,60 @@ function QuestionEditor({
         onChange={(e) => set('text', e.target.value)}
       />
 
+      {q.type === 'slide' && (
+        <textarea
+          className="desc-input"
+          rows={4}
+          maxLength={1000}
+          placeholder={t('edit.body')}
+          value={q.body ?? ''}
+          onChange={(e) => set('body', e.target.value)}
+        />
+      )}
+
       <div className="image-field">
         {q.image ? (
           <div className="image-preview">
-            <img src={q.image} alt="" />
-            <button className="btn small" onClick={() => set('image', undefined)}>
-              ✖ {t('edit.removeImage')}
-            </button>
+            {IMAGE_TYPES.includes(q.type) ? (
+              <div className="stack left grow">
+                {q.type === 'pin' && <p className="muted small">{t('edit.pinHint')}</p>}
+                <PinImage
+                  src={q.image}
+                  area={q.type === 'pin' ? q.pinArea : undefined}
+                  pick={q.type === 'pin'}
+                  onPick={(p) => set('pinArea', { ...q.pinArea, ...p })}
+                />
+                {q.type === 'pin' && (
+                  <label className="field-inline">
+                    {t('edit.pinSize')}
+                    <input
+                      type="range"
+                      min={0.02}
+                      max={0.4}
+                      step={0.01}
+                      value={q.pinArea.r}
+                      onChange={(e) => set('pinArea', { ...q.pinArea, r: Number(e.target.value) })}
+                    />
+                  </label>
+                )}
+              </div>
+            ) : (
+              <img src={q.image} alt="" />
+            )}
+            <div className="stack">
+              <button className="btn small" onClick={() => set('image', undefined)}>
+                ✖ {t('edit.removeImage')}
+              </button>
+              {!IMAGE_TYPES.includes(q.type) && q.type !== 'slide' && (
+                <label className="field">
+                  {t('edit.imageEffect')}
+                  <select className="select" value={q.imageEffect ?? 'none'} onChange={(e) => set('imageEffect', e.target.value as 'none' | 'reveal')}>
+                    <option value="none">{t('edit.effectNone')}</option>
+                    <option value="reveal">{t('edit.effectReveal')}</option>
+                  </select>
+                </label>
+              )}
+            </div>
           </div>
         ) : (
           <div className="row">
@@ -271,6 +358,67 @@ function QuestionEditor({
         )}
         {uploadErr && <p className="error">{t(uploadErr)}</p>}
       </div>
+
+      {!IMAGE_TYPES.includes(q.type) && (
+        <div className="row wrap">
+          <input
+            className="input grow"
+            placeholder={`🎬 ${t('edit.video')}`}
+            value={q.video?.url ?? ''}
+            onChange={(e) =>
+              set('video', e.target.value.trim() ? { start: 0, end: 0, ...q.video, url: e.target.value } : undefined)
+            }
+          />
+          {q.video && (
+            <>
+              <label className="field-inline">
+                {t('edit.videoStart')}
+                <input className="input" style={{ width: 80 }} type="number" min={0} value={q.video.start} onChange={(e) => set('video', { ...q.video!, start: Number(e.target.value) })} />
+              </label>
+              <label className="field-inline">
+                {t('edit.videoEnd')}
+                <input className="input" style={{ width: 80 }} type="number" min={0} value={q.video.end} onChange={(e) => set('video', { ...q.video!, end: Number(e.target.value) })} />
+              </label>
+            </>
+          )}
+        </div>
+      )}
+
+      {q.type === 'scale' && (
+        <div className="slider-edit">
+          <label className="field">
+            {t('edit.scaleSteps')}
+            <select className="select" value={q.scale.steps} onChange={(e) => set('scale', { ...q.scale, steps: Number(e.target.value) })}>
+              {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            {t('edit.minLabel')}
+            <input className="input" maxLength={40} value={q.scale.minLabel} onChange={(e) => set('scale', { ...q.scale, minLabel: e.target.value })} />
+          </label>
+          <label className="field">
+            {t('edit.maxLabel')}
+            <input className="input" maxLength={40} value={q.scale.maxLabel} onChange={(e) => set('scale', { ...q.scale, maxLabel: e.target.value })} />
+          </label>
+        </div>
+      )}
+
+      {q.type === 'brainstorm' && (
+        <label className="field-inline">
+          💡 {t('edit.maxIdeas')}
+          <select className="select" value={q.maxIdeas} onChange={(e) => set('maxIdeas', Number(e.target.value))}>
+            {[1, 2, 3].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {(q.type === 'quiz' || q.type === 'poll' || q.type === 'truefalse') && (
         <div className={`choice-edit-grid ${q.type === 'truefalse' ? 'tf' : ''}`}>

@@ -97,6 +97,52 @@ const PODIUM: TrackDef = {
   hat: [2, 6, 10, 14],
 };
 
+// Laid-back loop: Dm7, G7, Cmaj7, Am7 with a soft sine lead.
+const CHILL: TrackDef = {
+  bpm: 88,
+  chords: [
+    [50, 0, 3, 7, 10],
+    [55, 0, 4, 7, 10],
+    [48, 0, 4, 7, 11],
+    [57, 0, 3, 7, 10],
+  ],
+  bass: [0, null, null, null, null, null, 7, null, 12, null, null, null, 10, null, null, null],
+  lead: [
+    [null, null, 77, null, 76, null, 74, null, null, null, 72, null, null, null, null, null],
+    [null, null, 74, null, 77, null, 79, null, null, null, 77, null, 74, null, null, null],
+    [null, null, 76, null, 79, null, 83, null, null, null, 81, null, 79, null, null, null],
+    [null, null, 76, null, 72, null, 74, null, null, null, 69, null, null, null, null, null],
+  ],
+  leadWave: 'sine',
+  kick: [0, 7, 10],
+  snare: [4, 12],
+  hat: [2, 6, 10, 14],
+};
+
+// Chiptune: Cm, Ab, Bb, G with fast square arpeggios.
+const ARCADE: TrackDef = {
+  bpm: 150,
+  chords: [
+    [48, 0, 3, 7],
+    [44, 0, 4, 7],
+    [46, 0, 4, 7],
+    [43, 0, 4, 7],
+  ],
+  bass: [0, null, 12, null, 0, null, 12, null, 0, null, 12, null, 0, 12, 7, 12],
+  lead: [
+    [84, null, null, 82, null, null, 79, null, 75, null, 79, null, 82, null, null, null],
+    [80, null, null, 79, null, null, 75, null, 72, null, 75, null, 80, null, null, null],
+    [82, null, null, 80, null, null, 77, null, 74, null, 77, null, 82, null, 84, null],
+    [83, null, null, 79, null, null, 74, null, 71, null, 74, null, 79, null, 83, null],
+  ],
+  leadWave: 'square',
+  kick: [0, 4, 8, 12],
+  snare: [4, 12],
+  hat: [0, 2, 4, 6, 8, 10, 12, 14],
+  arp: true,
+};
+
+const LOBBY_STYLES: Record<string, TrackDef> = { bouncy: LOBBY, chill: CHILL, arcade: ARCADE };
 const TRACKS: Record<Track, TrackDef> = { lobby: LOBBY, question: QUESTION, podium: PODIUM };
 
 class AudioEngine {
@@ -166,6 +212,18 @@ class AudioEngine {
 
   // ---------- music ----------
 
+  private style = 'bouncy';
+
+  /** Pick the lobby/scoreboard loop: bouncy, chill or arcade. */
+  setStyle(style: string): void {
+    if (!LOBBY_STYLES[style] || style === this.style) return;
+    this.style = style;
+    if (this.current === 'lobby') {
+      this.current = undefined;
+      this.play('lobby');
+    }
+  }
+
   play(track: Track | null): void {
     if (track === this.current) return;
     this.current = track ?? undefined;
@@ -179,7 +237,7 @@ class AudioEngine {
 
   private scheduler() {
     if (!this.ctx || !this.current) return;
-    const def = TRACKS[this.current];
+    const def = this.current === 'lobby' ? LOBBY_STYLES[this.style] : TRACKS[this.current];
     const stepDur = 60 / def.bpm / 4;
     while (this.nextTime < this.ctx.currentTime + 0.12) {
       this.scheduleStep(def, this.step, this.nextTime, stepDur);

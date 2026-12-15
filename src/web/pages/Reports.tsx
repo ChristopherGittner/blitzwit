@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Report, ReportSummary } from '../../shared/types';
+import type { ChallengeSummary, Report, ReportSummary } from '../../shared/types';
 import { api } from '../api';
 import { LangSwitch, Logo } from '../components';
 import { useI18n } from '../i18n';
@@ -43,7 +43,9 @@ export function Reports() {
               <a href={`#/reports/${r.id}`}>
                 <strong>{r.quizTitle}</strong>
               </a>
-              <span className="muted">{new Date(r.playedAt).toLocaleString(lang)}</span>
+              <span className="muted">
+                {r.kind === 'challenge' ? '🏁 ' + t('reports.challenge') : '⚡ ' + t('reports.live')} · {new Date(r.playedAt).toLocaleString(lang)}
+              </span>
               <span>
                 👥 {r.playerCount} {t('reports.players')}
               </span>
@@ -94,6 +96,7 @@ export function ReportDetail({ id }: { id: string }) {
             <tr>
               <th>{t('reports.rank')}</th>
               <th>{t('reports.player')}</th>
+              {r.teams && <th>{t('reports.team')}</th>}
               <th>{t('reports.score')}</th>
               <th>{t('reports.correct')}</th>
             </tr>
@@ -102,7 +105,10 @@ export function ReportDetail({ id }: { id: string }) {
             {r.players.map((p) => (
               <tr key={p.name}>
                 <td>{p.rank}</td>
-                <td>{p.name}</td>
+                <td>
+                  {p.name} {r.kind === 'challenge' && !p.finished && <span className="muted">…</span>}
+                </td>
+                {r.teams && <td>{p.team !== undefined ? t(`team.${p.team}`) : ''}</td>}
                 <td>{p.score.toLocaleString(lang)}</td>
                 <td>
                   {p.answers.filter((a) => a.correct).length}/{r.questions.length}
@@ -131,7 +137,7 @@ export function ReportDetail({ id }: { id: string }) {
                     {q.text} <span className="muted">({t(`qt.${q.type}`)})</span>
                   </td>
                   <td>
-                    {q.type === 'poll' ? (
+                    {['poll', 'scale', 'nps', 'droppin', 'wordcloud', 'openended', 'brainstorm', 'slide'].includes(q.type) ? (
                       '–'
                     ) : (
                       <div className="acc-bar">
@@ -146,6 +152,59 @@ export function ReportDetail({ id }: { id: string }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+export function Challenges() {
+  const { t, lang } = useI18n();
+  const [list, setList] = useState<ChallengeSummary[]>();
+  const load = () => api.challenges().then(setList);
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <div className="page">
+      <Head />
+      <h1>🏁 {t('challenges.title')}</h1>
+      {!list ? (
+        <p>{t('common.loading')}</p>
+      ) : list.length === 0 ? (
+        <div className="card empty">{t('challenges.empty')}</div>
+      ) : (
+        <div className="stack">
+          {list.map((c) => {
+            const link = `${window.location.origin}/#/c/${c.id}`;
+            return (
+              <div key={c.id} className="card report-row">
+                <a href={`#/reports/${c.id}`}>
+                  <strong>{c.quizTitle}</strong>
+                </a>
+                <span className="muted">
+                  {c.open ? '🟢 ' + t('challenges.open') : '⚪ ' + t('challenges.closed')} ·{' '}
+                  {t('play.deadline', { date: new Date(c.deadline).toLocaleString(lang) })}
+                </span>
+                <span>
+                  👥 {c.playerCount} · ✔ {c.finishedCount} {t('challenges.finished')}
+                </span>
+                <button className="btn small" onClick={() => navigator.clipboard?.writeText(link)} title={link}>
+                  🔗 {t('assign.copy')}
+                </button>
+                <div className="row">
+                  {c.open && (
+                    <button className="btn small" onClick={() => api.closeChallenge(c.id).then(load)}>
+                      {t('challenges.close')}
+                    </button>
+                  )}
+                  <button className="btn small btn-danger" onClick={() => confirm(t('common.confirmDelete')) && api.deleteChallenge(c.id).then(load)}>
+                    🗑
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

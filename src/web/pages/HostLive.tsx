@@ -1,10 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import QRCode from 'qrcode';
-import type { HostView, LeaderEntry, PublicQuestion, RevealData } from '../../shared/types';
+import { isScored, type HostView, type LeaderEntry, type PublicQuestion, type RevealData, type TeamEntry } from '../../shared/types';
 import { connect, emitAck } from '../api';
 import { audio, type Track } from '../audio';
-import { choiceLabel, Confetti, Countdown, LangSwitch, Logo, Shape, SoundToggles, TILE_COLORS } from '../components';
+import {
+  choiceLabel,
+  Confetti,
+  Countdown,
+  LangSwitch,
+  Logo,
+  npsColor,
+  PinImage,
+  QuestionMedia,
+  Shape,
+  SoundToggles,
+  TEAM_COLORS,
+  TEAM_ICONS,
+  TILE_COLORS,
+  useTheme,
+  ValueBars,
+  WordCloud,
+} from '../components';
 import { useI18n } from '../i18n';
 import { go } from '../App';
 import { formatNum } from './Play';
@@ -15,6 +32,7 @@ export function HostLive({ pin }: { pin: string }) {
   const [view, setView] = useState<HostView>();
   const [lost, setLost] = useState(false);
   const [error, setError] = useState('');
+  useTheme(view?.theme);
 
   useEffect(() => {
     const token = sessionStorage.getItem(`bw.host.${pin}`);
@@ -40,10 +58,14 @@ export function HostLive({ pin }: { pin: string }) {
   useEffect(() => {
     if (!view) return;
     const p = prev.current;
+    audio.setStyle(view.options.music);
+    const slide = view.question?.type === 'slide';
+    const hasVideo = !!view.question?.video;
     const track: Record<string, Track | null> = {
       lobby: 'lobby',
       getready: null,
-      question: 'question',
+      question: slide || hasVideo ? null : 'question',
+      vote: 'question',
       reveal: null,
       scoreboard: 'lobby',
       podium: null,
@@ -51,7 +73,8 @@ export function HostLive({ pin }: { pin: string }) {
     audio.play(track[view.phase]);
     if (p && p.phase !== view.phase) {
       if (view.phase === 'getready') audio.sfx('whoosh');
-      if (view.phase === 'question') audio.sfx('start');
+      if (view.phase === 'question') audio.sfx(slide ? 'whoosh' : 'start');
+      if (view.phase === 'vote') audio.sfx('start');
       if (view.phase === 'reveal') audio.sfx('reveal');
       if (view.phase === 'podium') {
         audio.sfx('drumroll');
@@ -107,6 +130,8 @@ export function HostLive({ pin }: { pin: string }) {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen?.();
   };
+  const next = () => emit('host:next');
+  const q = view.question;
 
   return (
     <div className={`host phase-${view.phase}`}>
@@ -136,11 +161,21 @@ export function HostLive({ pin }: { pin: string }) {
         </div>
       </header>
 
-      {view.phase === 'lobby' && <Lobby view={view} onStart={start} onKick={(id) => emit('host:kick', { playerId: id })} onLock={(l) => emit('host:lock', { locked: l })} error={error} />}
+      {view.phase === 'lobby' && (
+        <Lobby
+          view={view}
+          onStart={start}
+          onKick={(id) => emit('host:kick', { playerId: id })}
+          onLock={(l) => emit('host:lock', { locked: l })}
+          error={error}
+        />
+      )}
       {view.phase === 'getready' && <GetReady view={view} />}
-      {view.phase === 'question' && <QuestionScreen view={view} onSkip={() => emit('host:next')} />}
-      {view.phase === 'reveal' && <RevealScreen view={view} onNext={() => emit('host:next')} />}
-      {view.phase === 'scoreboard' && <Scoreboard entries={view.leaderboard} onNext={() => emit('host:next')} />}
+      {view.phase === 'question' && q?.type === 'slide' && <SlideScreen q={q} onNext={next} />}
+      {view.phase === 'question' && q?.type !== 'slide' && <QuestionScreen view={view} onSkip={next} />}
+      {view.phase === 'vote' && <VoteScreen view={view} onNext={next} />}
+      {view.phase === 'reveal' && <RevealScreen view={view} onNext={next} />}
+      {view.phase === 'scoreboard' && <Scoreboard entries={view.leaderboard} teams={view.teams} onNext={next} />}
       {view.phase === 'podium' && (
         <Podium
           view={view}
@@ -150,7 +185,6 @@ export function HostLive({ pin }: { pin: string }) {
           }}
         />
       )}
-
     </div>
   );
 }
@@ -174,6 +208,18 @@ function Lobby({
   useEffect(() => {
     QRCode.toDataURL(joinUrl, { margin: 1, width: 220, color: { dark: '#1B1D4D', light: '#FFFFFF' } }).then(setQr);
   }, [joinUrl]);
+  const chip = (p: HostView['players'][number], i: number) => (
+    <button
+      key={p.id}
+      className={`player-chip pop-in ${p.connected ? '' : 'offline'}`}
+      style={{ background: TILE_COLORS[i % TILE_COLORS.length] }}
+      onClick={() => onKick(p.id)}
+      title={t('host.kickHint')}
+    >
+      <span className="av">{p.avatar}</span>
+      {p.name}
+    </button>
+  );
   return (
     <div className="lobby">
       <div className="join-box card pop-in">
@@ -205,21 +251,20 @@ function Lobby({
       {view.locked && <div className="banner">{t('host.locked')}</div>}
       {view.players.length === 0 ? (
         <div className="waiting pulse">{t('host.waiting')}</div>
+      ) : view.options.teamMode ? (
+        <div className="lobby-teams">
+          {Array.from({ length: view.options.teamCount }, (_, team) => (
+            <div key={team} className="lobby-team" style={{ borderColor: TEAM_COLORS[team] }}>
+              <h3>
+                {TEAM_ICONS[team]} {t(`team.${team}`)} · {view.players.filter((p) => p.team === team).length}
+              </h3>
+              <div className="player-cloud">{view.players.filter((p) => p.team === team).map((p) => chip(p, team))}</div>
+            </div>
+          ))}
+        </div>
       ) : (
         <>
-          <div className="player-cloud">
-            {view.players.map((p, i) => (
-              <button
-                key={p.id}
-                className={`player-chip pop-in ${p.connected ? '' : 'offline'}`}
-                style={{ background: TILE_COLORS[i % TILE_COLORS.length] }}
-                onClick={() => onKick(p.id)}
-                title={t('host.kickHint')}
-              >
-                {p.name}
-              </button>
-            ))}
-          </div>
+          <div className="player-cloud">{view.players.map(chip)}</div>
           <p className="muted small center">{t('host.kickHint')}</p>
         </>
       )}
@@ -239,7 +284,10 @@ function GetReady({ view }: { view: HostView }) {
       <div className="q-number pop-in">
         {t('common.question')} {view.questionIndex + 1} {t('common.of')} {view.questionCount}
       </div>
-      <div className="type-chip">{t(`qt.${q.type}`)}{q.points === 2 ? ' · ×2' : ''}</div>
+      <div className="type-chip">
+        {t(`qt.${q.type}`)}
+        {q.points === 2 ? ' · ×2' : ''}
+      </div>
       <div className="zoom-in">
         <QuestionHeader q={q} />
       </div>
@@ -251,15 +299,36 @@ function GetReady({ view }: { view: HostView }) {
   );
 }
 
+function SlideScreen({ q, onNext }: { q: PublicQuestion; onNext: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="question-screen center">
+      <div className="card slide-card zoom-in">
+        <h1>{q.text}</h1>
+        {q.body && <p>{q.body}</p>}
+      </div>
+      <div className="q-media">
+        <QuestionMedia q={q} playing />
+      </div>
+      <button className="btn btn-primary btn-big next-btn" onClick={onNext}>
+        {t('host.next')} →
+      </button>
+    </div>
+  );
+}
+
 function QuestionScreen({ view, onSkip }: { view: HostView; onSkip: () => void }) {
   const { t } = useI18n();
   const q = view.question!;
+  const pinType = q.type === 'pin' || q.type === 'droppin';
   return (
     <div className="question-screen">
       <QuestionHeader q={q} />
       <div className="q-middle">
         <Countdown remainingMs={view.remainingMs} total={q.timeLimit} tickSound />
-        <div className="q-media">{q.image && <img src={q.image} alt="" className="q-image zoom-in" />}</div>
+        <div className="q-media">
+          {pinType && q.image ? <PinImage src={q.image} /> : <QuestionMedia q={q} playing revealMs={q.timeLimit * 1000} />}
+        </div>
         <div className="answer-count">
           <strong>{view.answeredCount}</strong>
           <span>{t('host.answers')}</span>
@@ -283,6 +352,7 @@ function ChoicesBoard({ q, reveal }: { q: PublicQuestion; reveal?: RevealData })
           return (
             <div key={i} className={`host-tile pop-in ${dim ? 'dim' : ''}`} style={{ background: TILE_COLORS[i], animationDelay: `${i * 80}ms` }}>
               <Shape index={i} size={36} />
+              {q.choiceImages[i] && <img className="tile-img" src={q.choiceImages[i]} alt="" />}
               <span>{choiceLabel(c, q.type, t)}</span>
               {reveal && q.type !== 'poll' && reveal.correct.includes(i) && <span className="check">✔</span>}
             </div>
@@ -298,6 +368,14 @@ function ChoicesBoard({ q, reveal }: { q: PublicQuestion; reveal?: RevealData })
       </div>
     );
   }
+  if (q.type === 'scale' && q.scale) {
+    return (
+      <div className="slider-hint card">
+        {q.scale.minLabel} 1 … {q.scale.steps} {q.scale.maxLabel}
+      </div>
+    );
+  }
+  if (q.type === 'nps') return <div className="slider-hint card">😞 0 … 10 😍</div>;
   if (q.type === 'order') {
     return (
       <div className="order-board">
@@ -312,16 +390,47 @@ function ChoicesBoard({ q, reveal }: { q: PublicQuestion; reveal?: RevealData })
   return null;
 }
 
+function VoteScreen({ view, onNext }: { view: HostView; onNext: () => void }) {
+  const { t } = useI18n();
+  const ideas = view.reveal?.ideas ?? [];
+  return (
+    <div className="reveal-screen">
+      <h1 className="q-title-big">🗳️ {t('host.voting')}</h1>
+      <div className="q-middle">
+        <Countdown remainingMs={view.remainingMs} total={view.totalMs / 1000} tickSound />
+        <div className="answer-wall">
+          {ideas.map((i, n) => (
+            <div key={i.id} className="sticky pop-in" style={{ animationDelay: `${n * 40}ms` }}>
+              {i.text}
+            </div>
+          ))}
+        </div>
+        <div className="answer-count">
+          <strong>{view.answeredCount}</strong>
+          <span>{t('host.votes')}</span>
+        </div>
+      </div>
+      <button className="btn btn-primary btn-big next-btn" onClick={onNext}>
+        {t('host.skip')} ⏭
+      </button>
+    </div>
+  );
+}
+
 function RevealScreen({ view, onNext }: { view: HostView; onNext: () => void }) {
   const { t } = useI18n();
   const q = view.question!;
   const r = view.reveal!;
   const max = Math.max(1, ...r.counts);
+  const showBoard = ['quiz', 'truefalse', 'poll'].includes(q.type);
+  const nextLabel =
+    q.type === 'brainstorm' && !r.voted && (r.ideas?.length ?? 0) >= 2 ? `🗳️ ${t('host.startVote')}` : `${t('host.next')} →`;
   return (
     <div className="reveal-screen">
       <QuestionHeader q={q} />
       <div className="reveal-body">
-        {(q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll') && (
+        {r.answeredCount === 0 && !isScored(q.type) && <div className="waiting">{t('host.noAnswers')}</div>}
+        {showBoard && (
           <div className="bars">
             {r.counts.map((n, i) => {
               const ok = q.type === 'poll' || r.correct.includes(i);
@@ -380,10 +489,80 @@ function RevealScreen({ view, onNext }: { view: HostView; onNext: () => void }) 
             </p>
           </div>
         )}
+        {(q.type === 'pin' || q.type === 'droppin') && q.image && (
+          <div className="stack center">
+            <PinImage src={q.image} points={r.points} area={r.pinArea} />
+            {q.type === 'pin' && (
+              <p>
+                {r.points?.filter((p) => p.correct).length}/{r.answeredCount} {t('host.gotItRight')}
+              </p>
+            )}
+          </div>
+        )}
+        {q.type === 'scale' && q.scale && (
+          <div className="stack center">
+            <ValueBars counts={r.counts} labels={r.counts.map((_, i) => String(i + 1))} />
+            <div className="scale-labels">
+              <span>{q.scale.minLabel}</span>
+              <span className="big-number small-num">
+                {t('host.average')}: {r.average ?? '–'}
+              </span>
+              <span>{q.scale.maxLabel}</span>
+            </div>
+          </div>
+        )}
+        {q.type === 'nps' && r.nps && (
+          <div className="stack center">
+            <ValueBars counts={r.counts} labels={r.counts.map((_, i) => String(i))} colors={r.counts.map((_, i) => npsColor(i))} />
+            <div className="nps-summary">
+              <div className="card pop-in">
+                {t('host.npsScore')}
+                <b>{r.nps.score}</b>
+              </div>
+              <div className="card pop-in" style={{ background: '#d8f5dc' }}>
+                {t('host.promoters')}
+                <b>{r.nps.promoters}</b>
+              </div>
+              <div className="card pop-in" style={{ background: '#fff1c6' }}>
+                {t('host.passives')}
+                <b>{r.nps.passives}</b>
+              </div>
+              <div className="card pop-in" style={{ background: '#ffd9d8' }}>
+                {t('host.detractors')}
+                <b>{r.nps.detractors}</b>
+              </div>
+            </div>
+          </div>
+        )}
+        {q.type === 'wordcloud' && r.words && <WordCloud words={r.words} />}
+        {q.type === 'openended' && r.texts && (
+          <div className="answer-wall">
+            {r.texts.map((txt, i) => (
+              <div key={i} className="sticky pop-in" style={{ animationDelay: `${Math.min(i * 60, 2000)}ms` }}>
+                {txt}
+              </div>
+            ))}
+          </div>
+        )}
+        {q.type === 'brainstorm' && r.ideas && (
+          <div className="answer-wall">
+            {r.ideas.map((i, n) => (
+              <div key={i.id} className={`sticky pop-in ${r.voted && n === 0 && i.votes > 0 ? 'winner' : ''}`} style={{ animationDelay: `${n * 60}ms` }}>
+                {r.voted && (
+                  <span className="votes">
+                    {n === 0 && i.votes > 0 ? '🏆 ' : ''}
+                    {i.votes}
+                  </span>
+                )}
+                {i.text}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
-      {q.type !== 'slider' && q.type !== 'order' && <ChoicesBoard q={q} reveal={r} />}
+      {showBoard && <ChoicesBoard q={q} reveal={r} />}
       <button className="btn btn-primary btn-big next-btn" onClick={onNext}>
-        {t('host.next')} →
+        {nextLabel}
       </button>
     </div>
   );
@@ -414,19 +593,37 @@ function SliderReveal({ q, r }: { q: PublicQuestion; r: RevealData }) {
   );
 }
 
-function Scoreboard({ entries, onNext }: { entries: LeaderEntry[]; onNext: () => void }) {
+function TeamBoard({ teams }: { teams: TeamEntry[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="team-board">
+      {teams.map((e, i) => (
+        <div key={e.team} className="team-row slide-in" style={{ background: TEAM_COLORS[e.team], animationDelay: `${i * 120}ms` }}>
+          <span className="leader-rank">{e.rank}</span>
+          <span className="grow">
+            {TEAM_ICONS[e.team]} {t(`team.${e.team}`)} <small>({e.members})</small>
+          </span>
+          <span>{e.score.toLocaleString()}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Scoreboard({ entries, teams, onNext }: { entries: LeaderEntry[]; teams?: TeamEntry[]; onNext: () => void }) {
   const { t } = useI18n();
   return (
     <div className="scoreboard stack center">
       <h1 className="wobble">{t('host.scoreboard')}</h1>
+      {teams && <TeamBoard teams={teams} />}
       <div className="leader-list">
         {entries.map((e, i) => {
           const moved = e.prevRank && e.prevRank !== e.rank ? e.prevRank - e.rank : 0;
           return (
-            <div key={e.id} className="leader-row slide-in" style={{ animationDelay: `${i * 120}ms` }}>
+            <div key={e.id} className="leader-row slide-in" style={{ animationDelay: `${(i + (teams?.length ?? 0)) * 120}ms` }}>
               <span className="leader-rank">{e.rank}</span>
               <span className="leader-name">
-                {e.name} {e.streak >= 3 && <span title="streak">🔥{e.streak}</span>}
+                {e.avatar} {e.name} {e.streak >= 3 && <span title="streak">🔥{e.streak}</span>}
               </span>
               {moved > 0 && <span className="moved up">▲{moved}</span>}
               <span className="leader-score">{e.score.toLocaleString()}</span>
@@ -443,7 +640,10 @@ function Scoreboard({ entries, onNext }: { entries: LeaderEntry[]; onNext: () =>
 
 function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
   const { t } = useI18n();
-  const top = view.leaderboard;
+  const teamMode = !!view.teams;
+  const top = teamMode
+    ? view.teams!.map((e) => ({ key: String(e.team), label: `${TEAM_ICONS[e.team]} ${t(`team.${e.team}`)}`, score: e.score }))
+    : view.leaderboard.map((e) => ({ key: e.id, label: `${e.avatar} ${e.name}`, score: e.score }));
   const [stage, setStage] = useState(0);
   useEffect(() => {
     const timers = [1200, 2200, 3300].map((ms, i) => window.setTimeout(() => setStage(i + 1), ms));
@@ -453,7 +653,7 @@ function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
   return (
     <div className="podium-screen stack center">
       <Confetti active={stage >= 3} />
-      <h1 className="wobble">{t('host.podium')}</h1>
+      <h1 className="wobble">{teamMode ? t('host.teamPodium') : t('host.podium')}</h1>
       <div className="podium">
         {order.map((idx) => {
           const e = top[idx];
@@ -463,7 +663,7 @@ function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
               {e && shown && (
                 <div className="podium-name pop-in">
                   <span className="medal">{['🥇', '🥈', '🥉'][idx]}</span>
-                  <strong>{e.name}</strong>
+                  <strong>{e.label}</strong>
                   <span>{e.score.toLocaleString()}</span>
                 </div>
               )}
@@ -472,11 +672,11 @@ function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
           );
         })}
       </div>
-      {stage >= 3 && top.length > 3 && (
+      {stage >= 3 && (
         <div className="runner-ups pop-in">
-          {top.slice(3).map((e) => (
+          {(teamMode ? view.leaderboard.slice(0, 5) : view.leaderboard.slice(3)).map((e) => (
             <span key={e.id} className="pill">
-              {e.rank}. {e.name} · {e.score.toLocaleString()}
+              {e.rank}. {e.avatar} {e.name} · {e.score.toLocaleString()}
             </span>
           ))}
         </div>

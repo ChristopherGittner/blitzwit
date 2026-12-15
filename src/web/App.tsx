@@ -7,7 +7,8 @@ import { Play } from './pages/Play';
 import { Library } from './pages/Library';
 import { Editor } from './pages/Editor';
 import { HostLive } from './pages/HostLive';
-import { Reports, ReportDetail } from './pages/Reports';
+import { Challenges, Reports, ReportDetail } from './pages/Reports';
+import { ChallengePlay } from './pages/Challenge';
 import { RequireAdmin } from './pages/Login';
 
 export function useRoute(): string[] {
@@ -71,6 +72,12 @@ export function App() {
       break;
     case 'live':
       page = <RequireAdmin>{() => <HostLive pin={second} />}</RequireAdmin>;
+      break;
+    case 'c':
+      page = <ChallengePlay id={second} />;
+      break;
+    case 'challenges':
+      page = <RequireAdmin>{() => <Challenges />}</RequireAdmin>;
       break;
     case 'reports':
       page = <RequireAdmin>{() => (second ? <ReportDetail id={second} /> : <Reports />)}</RequireAdmin>;
