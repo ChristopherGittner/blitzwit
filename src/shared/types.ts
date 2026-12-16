@@ -396,6 +396,8 @@ export interface HostView {
   paused?: boolean;
   /** buzzer: the answer key. Only on the host's own screen (never on the TV view). */
   answerKey?: string[];
+  /** Secret for the TV view link (host screen only). */
+  tvToken?: string;
   /** battle royale: players still in the game. */
   alive?: number;
   /** podium: achievement badges. */

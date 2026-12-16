@@ -26,7 +26,8 @@ import { useI18n } from '../i18n';
 import { go } from '../App';
 import { BADGE_ICONS, formatNum } from './Play';
 
-export function HostLive({ pin }: { pin: string }) {
+/** The live host screen. With `tv` (the TV link's secret) it is a read-only copy for a second screen. */
+export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
   const { t } = useI18n();
   const socketRef = useRef<Socket | undefined>(undefined);
   const [view, setView] = useState<HostView>();
@@ -35,23 +36,26 @@ export function HostLive({ pin }: { pin: string }) {
   useTheme(view?.theme);
 
   useEffect(() => {
-    const token = sessionStorage.getItem(`bw.host.${pin}`);
+    const token = tv ?? sessionStorage.getItem(`bw.host.${pin}`);
     if (!token) {
       setLost(true);
       return;
     }
-    const s = connect(true);
+    const s = connect(!tv);
     socketRef.current = s;
     s.on('connect', async () => {
-      const res = await emitAck<{ ok: boolean }>(s, 'host:resume', { pin, hostToken: token });
+      const res = tv
+        ? await emitAck<{ ok: boolean }>(s, 'tv:watch', { pin, token })
+        : await emitAck<{ ok: boolean }>(s, 'host:resume', { pin, hostToken: token });
       if (!res.ok) setLost(true);
     });
     s.on('host:state', (v: HostView) => setView(v));
+    s.on('tv:closed', () => setLost(true));
     return () => {
       s.disconnect();
       audio.play(null);
     };
-  }, [pin]);
+  }, [pin, tv]);
 
   // Uploaded soundtracks picked in the game options.
   const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
@@ -107,6 +111,7 @@ export function HostLive({ pin }: { pin: string }) {
 
   const emit = (ev: string, payload?: unknown) => {
     audio.unlock();
+    if (tv) return; // the TV view only watches
     socketRef.current?.emit(ev, payload);
   };
 
@@ -119,7 +124,7 @@ export function HostLive({ pin }: { pin: string }) {
   // Space / Enter / → advance the game.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!view || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if (!view || tv || (e.target as HTMLElement).tagName === 'INPUT') return;
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') {
         e.preventDefault();
         if (view.phase === 'lobby') void start();
@@ -135,10 +140,12 @@ export function HostLive({ pin }: { pin: string }) {
       <div className="center-screen">
         <Logo size={64} />
         <div className="card pop-in">
-          <h2>{t('host.lostConnection')}</h2>
-          <button className="btn btn-primary" onClick={() => go('/host')}>
-            {t('host.playAgain')}
-          </button>
+          <h2>{t(tv ? 'host.tvEnded' : 'host.lostConnection')}</h2>
+          {!tv && (
+            <button className="btn btn-primary" onClick={() => go('/host')}>
+              {t('host.playAgain')}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -153,7 +160,7 @@ export function HostLive({ pin }: { pin: string }) {
   const q = view.question;
 
   return (
-    <div className={`host phase-${view.phase}`}>
+    <div className={`host phase-${view.phase} ${tv ? 'tv' : ''}`}>
       <header className="host-bar">
         <Logo size={34} />
         {view.phase !== 'lobby' && (
@@ -167,6 +174,11 @@ export function HostLive({ pin }: { pin: string }) {
           </span>
         )}
         <div className="row">
+          {!tv && view.tvToken && (
+            <a className="btn small" href={`#/tv/${view.pin}?k=${view.tvToken}`} target="_blank" rel="noopener" title={t('host.tvHint')}>
+              📺 {t('host.tv')}
+            </a>
+          )}
           {view.phase !== 'lobby' && view.phase !== 'podium' && (
             <button
               className="btn small end-btn"
@@ -205,6 +217,7 @@ export function HostLive({ pin }: { pin: string }) {
         <Podium
           view={view}
           onClose={() => {
+            if (tv) return;
             emit('host:close');
             go('/host');
           }}
@@ -301,7 +314,7 @@ function Lobby({
       ) : (
         <>
           <div className="player-cloud">{view.players.map(chip)}</div>
-          <p className="muted small center">{t('host.kickHint')}</p>
+          <p className="muted small center kick-hint">{t('host.kickHint')}</p>
         </>
       )}
     </div>

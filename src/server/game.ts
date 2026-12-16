@@ -84,6 +84,8 @@ export type JoinResult =
 
 export class Game {
   readonly hostToken = randomId(24);
+  /** Secret for the read-only TV / spectator view. */
+  readonly tvToken = randomId(20);
   readonly questions: Question[];
   phase: Phase = 'lobby';
   qIndex = -1;
@@ -839,6 +841,7 @@ export class Game {
       badges: this.phase === 'podium' ? this.badges : undefined,
       paused: !!this.buzzedBy,
       answerKey: buzzer && this.phase === 'question' ? q.accepted : undefined,
+      tvToken: this.tvToken,
     };
   }
 
@@ -887,7 +890,8 @@ export class Game {
   }
 
   broadcast(): void {
-    if (this.hostConnected) this.io.toHost(this.hostView());
+    // Always sent: the TV view gets a copy even while the host's own screen is reconnecting.
+    this.io.toHost(this.hostView());
     for (const p of this.players.values()) {
       if (!p.connected) continue;
       const v = this.playerView(p.id);

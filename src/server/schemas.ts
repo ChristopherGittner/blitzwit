@@ -210,6 +210,7 @@ export const socketSchemas = {
   playerPower: z.object({ kind: z.enum(['double', 'fifty', 'freeze']) }),
   playerBuzz: z.object({ questionIndex: z.number().int().min(0).max(MAX_QUESTIONS) }),
   hostJudge: z.object({ correct: z.boolean() }),
+  tvWatch: z.object({ pin, token: s(100) }),
 };
 
 // ---------- helpers ----------

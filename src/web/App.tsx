@@ -76,6 +76,9 @@ export function App() {
     case 'live':
       page = <RequireUser>{() => <HostLive pin={second} />}</RequireUser>;
       break;
+    case 'tv':
+      page = <HostLive pin={second} tv={queryParam('k') ?? ''} />;
+      break;
     case 'c':
       page = <ChallengePlay id={second} />;
       break;

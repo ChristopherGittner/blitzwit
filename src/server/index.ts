@@ -672,7 +672,11 @@ function soundtrackRef(value: unknown, slot: SoundtrackSlot): `custom:${string}`
 function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string): Game {
   gameOwners.set(pin, ownerId);
   const game = new Game(pin, quiz, options, {
-    toHost: (view) => io.to(`host:${pin}`).emit('host:state', view),
+    toHost: (view) => {
+      io.to(`host:${pin}`).emit('host:state', view);
+      // The TV view shows the same screen without host-only secrets.
+      io.to(`tv:${pin}`).emit('host:state', { ...view, answerKey: undefined, tvToken: undefined });
+    },
     toPlayer: (id, view) => io.to(`player:${pin}:${id}`).emit('player:state', view),
     kick: (id) => {
       io.to(`player:${pin}:${id}`).emit('player:kicked');
@@ -755,6 +759,16 @@ io.on('connection', (socket: Socket) => {
     game.broadcast();
   });
 
+  socket.on('tv:watch', async (payload: unknown, ack: unknown) => {
+    const reply = safeAck(ack);
+    const p = V.parsePayload(V.socketSchemas.tvWatch, payload);
+    const game = p && games.get(p.pin);
+    if (!p || !game || !sameSecret(p.token, game.tvToken)) return reply({ ok: false, error: 'error.noGame' });
+    await socket.join(`tv:${game.pin}`);
+    reply({ ok: true });
+    game.broadcast();
+  });
+
   socket.on('host:start', (_p: unknown, ack: unknown) => safeAck(ack)(hostGame()?.start() ?? { ok: false }));
   socket.on('host:next', () => hostGame()?.next());
   socket.on('host:end', () => hostGame()?.endNow());
@@ -774,6 +788,7 @@ io.on('connection', (socket: Socket) => {
     const g = hostGame();
     if (!g) return;
     io.to(`player:${g.pin}`).emit('player:closed');
+    io.to(`tv:${g.pin}`).emit('tv:closed');
     closeGame(g.pin);
   });
 
@@ -891,6 +906,7 @@ setInterval(() => {
     const idle = now - g.lastActivity;
     if (idle > 3 * 3600_000 || (g.phase === 'podium' && idle > 30 * 60_000) || (!g.hostConnected && idle > 20 * 60_000)) {
       io.to(`player:${g.pin}`).emit('player:closed');
+      io.to(`tv:${g.pin}`).emit('tv:closed');
       closeGame(g.pin);
     }
   }
