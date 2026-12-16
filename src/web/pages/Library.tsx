@@ -196,20 +196,34 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
       .catch(() => setTracks([]));
   }, []);
   const ofSlot = (slot: Soundtrack['slot']) => tracks.filter((x) => x.slot === slot);
+  // The preview stops itself after a few seconds. That timer must not outlive the dialog,
+  // or it would cut off the game's music right after "Start game".
+  const previewTimer = useRef<number>(undefined);
+  const stopPreview = () => {
+    if (previewTimer.current === undefined) return;
+    window.clearTimeout(previewTimer.current);
+    previewTimer.current = undefined;
+    audio.play(null);
+    audio.setCustom({});
+  };
+  useEffect(() => stopPreview, []);
   const preview = (value: string, slot: Soundtrack['slot']) => {
+    if (previewTimer.current !== undefined) window.clearTimeout(previewTimer.current);
     const url = tracks.find((x) => customMusic(x.id) === value)?.url;
     audio.unlock();
     audio.setCustom({ [slot]: url });
     if (slot === 'lobby' && !url) audio.setStyle(value);
     audio.play(null);
     audio.play(slot);
-    window.setTimeout(() => {
+    previewTimer.current = window.setTimeout(() => {
+      previewTimer.current = undefined;
       audio.play(null);
       audio.setCustom({});
     }, 6000);
   };
 
   const start = async () => {
+    stopPreview();
     setBusy(true);
     localStorage.setItem('bw.hostOptions', JSON.stringify(opts));
     const s = connect(true);
