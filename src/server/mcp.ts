@@ -217,6 +217,34 @@ function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: 
     },
   );
 
+  server.registerPrompt(
+    'generate_quiz',
+    {
+      title: 'Generate a quiz',
+      description: 'Write a Blitzwit quiz about a topic or a pasted text and save it with create_quiz.',
+      argsSchema: {
+        topic: z.string().max(20000).describe('A topic, or a text to quiz on'),
+        count: z.string().max(3).optional().describe('Number of questions (default 10)'),
+        language: z.string().max(20).optional().describe('Language of the quiz, e.g. English or German'),
+      },
+    },
+    ({ topic, count, language }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text:
+              `Create a Blitzwit quiz with ${Number(count) > 0 ? Math.min(Number(count), 50) : 10} questions in ${language || 'English'}.\n` +
+              'First call get_quiz_format. Use mostly "quiz" questions (4 choices, one correct) and mix in truefalse, order, estimate or typeanswer where they fit. ' +
+              'Keep questions short, every fact correct and unambiguous. Then save it with create_quiz, fix any returned problems with update_quiz, and give me the edit link.\n\n' +
+              `Topic or source text:\n${topic}`,
+          },
+        },
+      ],
+    }),
+  );
+
   return server;
 }
 

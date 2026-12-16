@@ -68,6 +68,24 @@ export const questionSchema = z.object({
 });
 
 export const bankAddSchema = z.object({ question: questionSchema, tags: z.array(s(40)).max(10).optional() });
+export const aiSettingsSchema = z.object({
+  provider: z.enum(['off', 'anthropic', 'openai']),
+  model: s(100),
+  baseUrl: z.string().max(300).regex(/^(https?:\/\/[^\s"'<>]+)?$/i),
+  apiKey: s(500).optional(),
+});
+export const aiGenerateSchema = z
+  .object({
+    mode: z.enum(['topic', 'text']),
+    topic: s(200).optional(),
+    text: s(20000).optional(),
+    count: z.number().int().min(3).max(30),
+    lang: z.enum(['en', 'de']),
+    types: z.array(z.enum(['quiz', 'truefalse', 'order', 'estimate', 'typeanswer'])).min(1).max(5),
+    difficulty: z.enum(['easy', 'medium', 'hard']),
+    theme: s(20).optional(),
+  })
+  .refine((v) => (v.mode === 'topic' ? !!v.topic?.trim() : (v.text?.trim().length ?? 0) >= 40), { message: 'missing input' });
 export const bankTagsSchema = z.object({ tags: z.array(s(40)).max(10) });
 
 export const quizSchema = z.object({

@@ -25,6 +25,7 @@ import { seedSamples } from './seed.js';
 import { ChallengeError, Challenges } from './challenge.js';
 import { mcpHandler } from './mcp.js';
 import { createAuth } from './auth.js';
+import { createAi } from './ai.js';
 import helmet from 'helmet';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import proxyaddr from 'proxy-addr';
@@ -99,6 +100,9 @@ const accountLimit = limiter(20, 15 * 60_000);
 const pinLimit = limiter(15, 60_000);
 const ipOf = (req: Request) => req.ip ?? 'unknown';
 const auth = createAuth(store, { limiter, ipOf });
+const ai = createAi(store);
+/** AI calls cost money: per-user cap. */
+const aiLimit = limiter(20, 60 * 60_000);
 
 // ---------- http ----------
 
@@ -139,7 +143,7 @@ app.use((_req, res, next) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl() };
+  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready() };
   res.json(cfg);
 });
 
@@ -616,6 +620,23 @@ api.delete(
     if (!file) return res.status(404).json({ error: 'error.notFound' });
     await fs.rm(path.join(store.musicDir, path.basename(file)), { force: true });
     res.status(204).end();
+  }),
+);
+
+// --- AI quiz generator ---
+
+api.get('/admin/ai', requireAdmin, wrap((_req, res) => res.json(ai.masked())));
+api.put('/admin/ai', requireAdmin, V.body(V.aiSettingsSchema), wrap((req, res) => res.json(ai.save(req.body))));
+api.post(
+  '/ai/generate',
+  V.body(V.aiGenerateSchema),
+  wrap(async (req, res) => {
+    if (aiLimit.blocked(req.user.id)) return res.status(429).json({ error: 'ai.err.rateLimited' });
+    aiLimit.hit(req.user.id);
+    const draft = await ai.generate(req.body);
+    const quiz = { ...sanitizeQuiz({ ...draft, theme: req.body.theme }), ownerId: req.user.id, shared: false };
+    store.saveQuiz(quiz);
+    res.status(201).json(quiz);
   }),
 );
 

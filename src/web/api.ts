@@ -3,6 +3,8 @@ import type {
   Answer,
   ApiTokenInfo,
   AppConfig,
+  AiGenerateInput,
+  AiSettings,
   AuthSettings,
   BankItem,
   Question,
@@ -154,6 +156,9 @@ export const api = {
   addToBank: (question: Question, tags: string[]) => req<BankItem>('POST', '/api/bank', { question, tags }),
   setBankTags: (id: string, tags: string[]) => req<void>('PATCH', `/api/bank/${encodeURIComponent(id)}`, { tags }),
   deleteBankItem: (id: string) => req<void>('DELETE', `/api/bank/${encodeURIComponent(id)}`),
+  aiSettings: () => req<AiSettings>('GET', '/api/admin/ai'),
+  saveAiSettings: (s: Omit<AiSettings, 'apiKeySet'>) => req<AiSettings>('PUT', '/api/admin/ai', s),
+  generateQuiz: (input: AiGenerateInput) => req<Quiz>('POST', '/api/ai/generate', input),
   soundtracks: () => req<Soundtrack[]>('GET', '/api/soundtracks'),
   uploadSoundtrack: (file: File, name: string, slot: SoundtrackSlot) =>
     req<Soundtrack>(

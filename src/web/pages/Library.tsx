@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_OPTIONS, MUSIC, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
+import { AI_QUESTION_TYPES, DEFAULT_OPTIONS, MUSIC, THEMES, type AiGenerateInput, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio } from '../audio';
 import { LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
@@ -20,6 +20,11 @@ export function Library() {
   const canEdit = (q: QuizSummary) => q.mine || user.role === 'admin';
   const [filter, setFilter] = useState<'all' | 'mine' | 'shared'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
+  const [aiReady, setAiReady] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  useEffect(() => {
+    void api.config().then((c) => setAiReady(!!c.ai)).catch(() => undefined);
+  }, []);
 
   const load = () => api.quizzes().then(setQuizzes).catch((e) => setError(e.message));
   useEffect(() => {
@@ -100,11 +105,17 @@ export function Library() {
               e.target.value = '';
             }}
           />
+          {(aiReady || user.role === 'admin') && (
+            <button className="btn btn-ai" onClick={() => setGenerating(true)}>
+              ✨ {t('ai.button')}
+            </button>
+          )}
           <button className="btn btn-primary" onClick={create}>
             ＋ {t('lib.new')}
           </button>
         </div>
       </div>
+      {generating && <GenerateDialog ready={aiReady} admin={user.role === 'admin'} onClose={() => setGenerating(false)} />}
       <div className="seg" role="tablist">
         {(['all', 'mine', 'shared'] as const).map((f) => (
           <button key={f} role="tab" aria-selected={filter === f} className={`seg-btn ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
@@ -416,6 +427,134 @@ function AssignDialog({ quiz, onClose }: { quiz: QuizSummary; onClose: () => voi
           {qr && <ZoomQr url={link} size={200} hint={t('host.qrZoom')} />}
         </div>
       )}
+    </Modal>
+  );
+}
+
+function GenerateDialog({ ready, admin, onClose }: { ready: boolean; admin: boolean; onClose: () => void }) {
+  const { t, lang } = useI18n();
+  const [mode, setMode] = useState<'topic' | 'text'>('topic');
+  const [topic, setTopic] = useState('');
+  const [text, setText] = useState('');
+  const [count, setCount] = useState(10);
+  const [quizLang, setQuizLang] = useState<'en' | 'de'>(lang === 'de' ? 'de' : 'en');
+  const [difficulty, setDifficulty] = useState<AiGenerateInput['difficulty']>('medium');
+  const [types, setTypes] = useState<AiQuestionType[]>(['quiz', 'truefalse', 'order', 'estimate']);
+  const [theme, setTheme] = useState<ThemeId>('lagoon');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const valid = types.length > 0 && (mode === 'topic' ? topic.trim().length > 0 : text.trim().length >= 40);
+  const toggle = (ty: AiQuestionType) => setTypes((cur) => (cur.includes(ty) ? cur.filter((x) => x !== ty) : [...cur, ty]));
+
+  const run = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const quiz = await api.generateQuiz({ mode, topic: mode === 'topic' ? topic.trim() : undefined, text: mode === 'text' ? text : undefined, count, lang: quizLang, types, difficulty, theme });
+      go(`/edit/${quiz.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  if (!ready) {
+    return (
+      <Modal onClose={onClose}>
+        <h2>✨ {t('ai.title')}</h2>
+        <p className="muted">{t(admin ? 'ai.setupAdmin' : 'ai.setupAsk')}</p>
+        <div className="row end">
+          <button className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          {admin && (
+            <a className="btn btn-primary" href="#/settings">
+              {t('ai.toSettings')}
+            </a>
+          )}
+        </div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal onClose={busy ? () => undefined : onClose}>
+      <h2>✨ {t('ai.title')}</h2>
+      <p className="muted">{t('ai.intro')}</p>
+      <div className="seg" role="tablist">
+        {(['topic', 'text'] as const).map((m) => (
+          <button key={m} role="tab" aria-selected={mode === m} className={`seg-btn ${mode === m ? 'on' : ''}`} onClick={() => setMode(m)} disabled={busy}>
+            {t(`ai.mode.${m}`)}
+          </button>
+        ))}
+      </div>
+      {mode === 'topic' ? (
+        <label className="field">
+          {t('ai.topic')}
+          <input className="input" maxLength={200} value={topic} placeholder={t('ai.topicPh')} onChange={(e) => setTopic(e.target.value)} disabled={busy} autoFocus />
+        </label>
+      ) : (
+        <label className="field">
+          {t('ai.text')}
+          <textarea className="input ai-text" maxLength={20000} value={text} placeholder={t('ai.textPh')} onChange={(e) => setText(e.target.value)} disabled={busy} />
+          <span className="muted small">{text.length.toLocaleString()} / 20,000</span>
+        </label>
+      )}
+      <div className="ai-grid">
+        <label className="field">
+          {t('ai.count')}
+          <input className="input" type="number" min={3} max={30} value={count} onChange={(e) => setCount(Math.min(30, Math.max(3, Math.round(Number(e.target.value) || 10))))} disabled={busy} />
+        </label>
+        <label className="field">
+          {t('ai.language')}
+          <select className="select" value={quizLang} onChange={(e) => setQuizLang(e.target.value as 'en' | 'de')} disabled={busy}>
+            <option value="en">English</option>
+            <option value="de">Deutsch</option>
+          </select>
+        </label>
+        <label className="field">
+          {t('ai.difficulty')}
+          <select className="select" value={difficulty} onChange={(e) => setDifficulty(e.target.value as AiGenerateInput['difficulty'])} disabled={busy}>
+            {(['easy', 'medium', 'hard'] as const).map((d) => (
+              <option key={d} value={d}>
+                {t(`ai.diff.${d}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          {t('ai.theme')}
+          <select className="select" value={theme} onChange={(e) => setTheme(e.target.value as ThemeId)} disabled={busy}>
+            {THEMES.map((th) => (
+              <option key={th} value={th}>
+                {t(`theme.${th}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="field">
+        {t('ai.types')}
+        <div className="row wrap">
+          {AI_QUESTION_TYPES.map((ty) => (
+            <button key={ty} className={`tag-chip ${types.includes(ty) ? 'on' : ''}`} onClick={() => toggle(ty)} disabled={busy} aria-pressed={types.includes(ty)}>
+              {t(`qt.${ty}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p className="error">{t(error)}</p>}
+      {busy && <p className="ai-busy">🪄 {t('ai.working')}</p>}
+      <p className="muted small">{t('ai.review')}</p>
+      <div className="row end">
+        <button className="btn" onClick={onClose} disabled={busy}>
+          {t('common.cancel')}
+        </button>
+        <button className="btn btn-primary" disabled={!valid || busy} onClick={() => void run()}>
+          ✨ {busy ? t('ai.generating') : t('ai.generate')}
+        </button>
+      </div>
     </Modal>
   );
 }

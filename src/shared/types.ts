@@ -661,6 +661,32 @@ export interface AppConfig {
   auth: PublicAuthConfig;
   /** The configured public address (PUBLIC_URL or admin setting); join links and QR codes use it. */
   publicUrl?: string;
+  /** An AI provider is set up, so hosts can generate quizzes. */
+  ai?: boolean;
+}
+
+export type AiProvider = 'off' | 'anthropic' | 'openai';
+/** Admin setting for the AI quiz generator. apiKey is never sent to the browser. */
+export interface AiSettings {
+  provider: AiProvider;
+  /** Empty = provider default. */
+  model: string;
+  /** OpenAI-compatible endpoints only, e.g. http://ollama:11434/v1 */
+  baseUrl: string;
+  apiKey: string;
+  apiKeySet?: boolean;
+}
+export type AiQuestionType = 'quiz' | 'truefalse' | 'order' | 'estimate' | 'typeanswer';
+export const AI_QUESTION_TYPES: AiQuestionType[] = ['quiz', 'truefalse', 'order', 'estimate', 'typeanswer'];
+export interface AiGenerateInput {
+  mode: 'topic' | 'text';
+  topic?: string;
+  text?: string;
+  count: number;
+  lang: 'en' | 'de';
+  types: AiQuestionType[];
+  difficulty: 'easy' | 'medium' | 'hard';
+  theme?: ThemeId;
 }
 
 /** Acks used by socket events. */

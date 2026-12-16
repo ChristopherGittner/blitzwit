@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SOUNDTRACK_SLOTS, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
+import { SOUNDTRACK_SLOTS, type AiProvider, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { LangSwitch, Logo, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
@@ -273,12 +273,106 @@ export function Settings() {
         </button>
       </section>
 
+      <AiSection />
       <Soundtracks />
     </div>
   );
 }
 
 const MB = 1024 * 1024;
+
+const AI_DEFAULTS: Record<Exclude<AiProvider, 'off'>, { model: string; baseUrl: string }> = {
+  anthropic: { model: 'claude-opus-5-5', baseUrl: '' },
+  openai: { model: 'gpt-5', baseUrl: 'https://api.openai.com/v1' },
+};
+
+/** Admin setup for the AI quiz generator. Saved on its own, like the music list. */
+function AiSection() {
+  const { t } = useI18n();
+  const [s, setS] = useState<AiSettings>();
+  const [key, setKey] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.aiSettings().then(setS).catch((e) => setMsg((e as Error).message));
+  }, []);
+  if (!s) return null;
+
+  const set = (patch: Partial<AiSettings>) => setS({ ...s, ...patch });
+  const pick = (provider: AiProvider) => {
+    const d = provider === 'off' ? undefined : AI_DEFAULTS[provider];
+    set({ provider, model: d && (!s.model || Object.values(AI_DEFAULTS).some((x) => x.model === s.model)) ? d.model : s.model, baseUrl: d ? s.baseUrl || d.baseUrl : s.baseUrl });
+  };
+  const save = async (removeKey = false) => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const next = await api.saveAiSettings({ provider: s.provider, model: s.model, baseUrl: s.provider === 'openai' ? s.baseUrl : '', apiKey: removeKey ? '-' : key });
+      setS(next);
+      setKey('');
+      setMsg('settings.saved');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card stack left settings-section">
+      <h3>✨ {t('settings.ai')}</h3>
+      <p className="muted">{t('settings.aiIntro')}</p>
+      <label className="field">
+        {t('settings.aiProvider')}
+        <select className="select" value={s.provider} onChange={(e) => pick(e.target.value as AiProvider)}>
+          <option value="off">{t('settings.aiOff')}</option>
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="openai">{t('settings.aiOpenai')}</option>
+        </select>
+      </label>
+      {s.provider !== 'off' && (
+        <>
+          {s.provider === 'openai' && (
+            <label className="field">
+              {t('settings.aiBaseUrl')}
+              <input className="input" value={s.baseUrl} maxLength={300} placeholder="http://ollama:11434/v1" onChange={(e) => set({ baseUrl: e.target.value })} />
+              <span className="muted small">{t('settings.aiBaseUrlHint')}</span>
+            </label>
+          )}
+          <label className="field">
+            {t('settings.aiModel')}
+            <input className="input" value={s.model} maxLength={100} placeholder={AI_DEFAULTS[s.provider].model} onChange={(e) => set({ model: e.target.value })} />
+          </label>
+          <label className="field">
+            {t('settings.aiKey')}
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={key}
+              maxLength={500}
+              placeholder={s.apiKeySet ? t('settings.secretKept') : s.provider === 'openai' ? t('settings.aiKeyOptional') : ''}
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </label>
+          <p className="muted small">{t('settings.aiCost')}</p>
+        </>
+      )}
+      <div className="row">
+        <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+          {t('common.save')}
+        </button>
+        {s.apiKeySet && s.provider !== 'off' && (
+          <button className="btn" disabled={busy} onClick={() => void save(true)}>
+            {t('settings.aiRemoveKey')}
+          </button>
+        )}
+      </div>
+      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
+    </section>
+  );
+}
 
 /** Admin list of uploaded music. Changes apply right away, without the page's Save button. */
 function Soundtracks() {
