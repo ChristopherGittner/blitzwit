@@ -25,7 +25,7 @@ Scored types:
   truefalse   choices: [{ text: "true", correct }, { text: "false", correct }]
   typeanswer  accepted: string[] (case and accent insensitive)
   slider      slider: { min, max, step, answer, tolerance }
-  pin         image + pinArea: { x, y, r } relative 0..1 (circle around the correct spot; r relative to width)
+  pin         image + pinArea: { x, y, r, aspect } relative 0..1 (circle around the correct spot; r relative to width; aspect = image width/height, default 1)
   order       choices: [{ text }] 2-6 items IN THE CORRECT ORDER (players get them shuffled)
 
 Opinion types (no points):

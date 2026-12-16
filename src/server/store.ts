@@ -4,6 +4,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomId } from '../shared/quiz.js';
 import type {
+  Soundtrack,
+  SoundtrackSlot,
   ApiTokenInfo,
   Challenge,
   Quiz,
@@ -92,16 +94,19 @@ export class StoreError extends Error {}
  */
 export class Store {
   readonly uploadDir: string;
+  readonly musicDir: string;
   readonly dbPath: string;
   private db!: DatabaseSync;
 
   constructor(readonly dataDir: string) {
     this.uploadDir = path.join(dataDir, 'uploads');
+    this.musicDir = path.join(dataDir, 'music');
     this.dbPath = path.join(dataDir, 'blitzwit.db');
   }
 
   async init(): Promise<void> {
     await fs.mkdir(this.uploadDir, { recursive: true });
+    await fs.mkdir(this.musicDir, { recursive: true });
     this.db = new DatabaseSync(this.dbPath);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -179,6 +184,15 @@ export class Store {
         purpose TEXT NOT NULL,
         email TEXT,
         expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS soundtracks (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slot TEXT NOT NULL,
+        file TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS quizzes_owner ON quizzes(owner_id);
       CREATE INDEX IF NOT EXISTS reports_owner ON reports(owner_id);
@@ -629,7 +643,57 @@ export class Store {
       .all(user.id, user.role) as { data: string; owner_id: string | null }[];
     return rows.map((r) => ({ ...(JSON.parse(r.data) as Challenge), ownerId: r.owner_id ?? undefined }));
   }
+  // ---------- soundtracks ----------
+
+  addSoundtrack(t: { id: string; name: string; slot: SoundtrackSlot; file: string; size: number }, userId: string): Soundtrack {
+    const createdAt = new Date().toISOString();
+    this.db
+      .prepare('INSERT INTO soundtracks (id, name, slot, file, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(t.id, t.name, t.slot, t.file, t.size, userId, createdAt);
+    return this.getSoundtrack(t.id)!;
+  }
+
+  listSoundtracks(): Soundtrack[] {
+    return (this.db.prepare('SELECT * FROM soundtracks ORDER BY slot, name COLLATE NOCASE').all() as unknown as SoundtrackRow[]).map(soundtrackFromRow);
+  }
+
+  getSoundtrack(id: string): Soundtrack | undefined {
+    const row = this.db.prepare('SELECT * FROM soundtracks WHERE id = ?').get(id) as unknown as SoundtrackRow | undefined;
+    return row && soundtrackFromRow(row);
+  }
+
+  updateSoundtrack(id: string, patch: { name: string; slot: SoundtrackSlot }): Soundtrack | undefined {
+    this.db.prepare('UPDATE soundtracks SET name = ?, slot = ? WHERE id = ?').run(patch.name, patch.slot, id);
+    return this.getSoundtrack(id);
+  }
+
+  /** Removes the row and returns the file name to delete, if it existed. */
+  deleteSoundtrack(id: string): string | undefined {
+    const row = this.db.prepare('SELECT file FROM soundtracks WHERE id = ?').get(id) as { file: string } | undefined;
+    if (!row) return undefined;
+    this.db.prepare('DELETE FROM soundtracks WHERE id = ?').run(id);
+    return row.file;
+  }
+
 }
+
+interface SoundtrackRow {
+  id: string;
+  name: string;
+  slot: SoundtrackSlot;
+  file: string;
+  size: number;
+  created_at: string;
+}
+
+const soundtrackFromRow = (r: SoundtrackRow): Soundtrack => ({
+  id: r.id,
+  name: r.name,
+  slot: r.slot,
+  url: `/music/${r.file}`,
+  size: r.size,
+  createdAt: r.created_at,
+});
 
 /** Who may change / see a stored object. */
 export const canEdit = (user: User, ownerId: string | undefined) => user.role === 'admin' || ownerId === user.id;

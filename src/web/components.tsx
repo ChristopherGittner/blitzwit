@@ -359,8 +359,11 @@ export function PinImage({
   pick,
   onPick,
   mine,
+  onAspect,
 }: {
   src: string;
+  /** Called with the image's width / height once it has loaded. */
+  onAspect?: (aspect: number) => void;
   points?: { x: number; y: number; correct?: boolean }[];
   area?: PinArea;
   pick?: boolean;
@@ -382,15 +385,22 @@ export function PinImage({
       className={`pin-image ${pick ? "pickable" : ""}`}
       onClick={click}
     >
-      <img src={src} alt="" draggable={false} />
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (onAspect && img.naturalWidth && img.naturalHeight) onAspect(img.naturalWidth / img.naturalHeight);
+        }}
+      />
       {area && (
         <span
           className="pin-area"
           style={{
-            left: `${(area.x - area.r) * 100}%`,
-            top: `${(area.y - area.r) * 100}%`,
+            left: `${area.x * 100}%`,
+            top: `${area.y * 100}%`,
             width: `${area.r * 200}%`,
-            height: `${area.r * 200}%`,
           }}
         />
       )}
@@ -600,4 +610,20 @@ export function usePublicBase(): string {
     publicBaseUrl().then(setBase);
   }, []);
   return base;
+}
+
+const TOOL_PATHS = {
+  up: 'M12 19V5M5 12l7-7 7 7',
+  down: 'M12 5v14M5 12l7 7 7-7',
+  copy: 'M9 9h10v10H9zM5 15V5h10',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+};
+
+/** Same-size line icons for small toolbar buttons (text glyphs render at uneven sizes). */
+export function ToolIcon({ name }: { name: keyof typeof TOOL_PATHS }) {
+  return (
+    <svg className="tool-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d={TOOL_PATHS[name]} />
+    </svg>
+  );
 }

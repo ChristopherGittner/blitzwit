@@ -8,7 +8,9 @@
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { MAX_CHOICES, MAX_QUESTIONS } from '../shared/quiz.js';
-import { MUSIC, QUESTION_TYPES, THEMES } from '../shared/types.js';
+import { MUSIC, QUESTION_TYPES, SOUNDTRACK_SLOTS, THEMES } from '../shared/types.js';
+
+const musicRef = z.string().regex(/^custom:[A-Za-z0-9_-]{8,40}$/);
 
 // ---------- building blocks ----------
 
@@ -51,7 +53,7 @@ export const questionSchema = z.object({
   accepted: z.array(s(60)).max(10).optional(),
   slider: z.object({ min: finite, max: finite, step: finite, answer: finite, tolerance: finite }).partial().optional(),
   scale: z.object({ steps: finite, minLabel: s(40), maxLabel: s(40) }).partial().optional(),
-  pinArea: z.object({ x: finite, y: finite, r: finite }).partial().optional(),
+  pinArea: z.object({ x: finite, y: finite, r: finite, aspect: finite }).partial().optional(),
   maxIdeas: finite.optional(),
 });
 
@@ -146,7 +148,7 @@ export const challengeStepSchema = z.object({ token: s(100) });
 
 // ---------- socket payloads ----------
 
-const gameOptions = z
+export const gameOptions = z
   .object({
     shuffleAnswers: z.boolean(),
     streakBonus: z.boolean(),
@@ -155,11 +157,18 @@ const gameOptions = z
     wordFilter: z.boolean(),
     teamMode: z.boolean(),
     teamCount: z.number().int(),
-    music: z.enum(MUSIC as [string, ...string[]]),
+    music: z.union([z.enum(MUSIC as [string, ...string[]]), musicRef]),
+    questionMusic: z.union([z.literal('default'), musicRef]),
+    podiumMusic: z.union([z.literal('default'), musicRef]),
   })
   .partial();
 
 const pin = z.string().regex(/^\d{6}$/);
+
+export const soundtrackMetaSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  slot: z.enum(SOUNDTRACK_SLOTS as [string, ...string[]]),
+});
 
 /** The exact shape depends on the question type; the game checks that with validAnswerShape. */
 export const answerSchema = z.union([

@@ -4,7 +4,7 @@ import type { Store } from './store.js';
 const c = (text: string, correct = false) => ({ text, correct });
 
 const island = '/samples/island.svg';
-const treasure = { x: 0.744, y: 0.73, r: 0.07 };
+const treasure = { x: 0.744, y: 0.73, r: 0.07, aspect: 800 / 500 };
 
 const SAMPLES = [
   {

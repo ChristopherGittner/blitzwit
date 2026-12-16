@@ -9,6 +9,9 @@ import {
   APP_NAME,
   DEFAULT_OPTIONS,
   MUSIC,
+  customMusic,
+  customMusicId,
+  type SoundtrackSlot,
   TEAM_COUNT_MAX,
   type AppConfig,
   type GameOptions,
@@ -473,6 +476,83 @@ app.use('/api', api);
 
 // --- MCP for AI agents ---
 
+// --- soundtracks (admins upload, every signed-in host can pick them) ---
+
+const MAX_SOUNDTRACK_MB = Number(process.env.MAX_SOUNDTRACK_MB) || 25;
+
+/** Detects the audio container from its first bytes. */
+function sniffAudio(b: Buffer): string | undefined {
+  const ascii = (from: number, to: number) => b.subarray(from, to).toString('latin1');
+  if (ascii(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return 'mp3';
+  if (ascii(0, 4) === 'OggS') return 'ogg';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') return 'wav';
+  if (ascii(0, 4) === 'fLaC') return 'flac';
+  if (ascii(4, 8) === 'ftyp') return 'm4a';
+  if (b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'webm';
+  return undefined;
+}
+
+const AUDIO_TYPES: Record<string, string> = {
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/flac': 'flac',
+  'audio/x-flac': 'flac',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'm4a',
+  'audio/webm': 'webm',
+};
+
+api.get('/soundtracks', (_req, res) => res.json(store.listSoundtracks()));
+
+api.post(
+  '/admin/soundtracks',
+  requireAdmin,
+  express.raw({ type: Object.keys(AUDIO_TYPES), limit: `${MAX_SOUNDTRACK_MB}mb` }),
+  wrap(async (req, res) => {
+    const meta = V.soundtrackMetaSchema.safeParse(req.query);
+    if (!meta.success) return res.status(400).json({ error: 'error.badRequest' });
+    const declared = AUDIO_TYPES[(req.header('content-type') ?? '').split(';')[0].trim().toLowerCase()];
+    // Trust the bytes, not the header. Containers overlap (e.g. .m4a vs .mp4), so only the sniffed type counts.
+    const ext = Buffer.isBuffer(req.body) && req.body.length > 0 ? sniffAudio(req.body) : undefined;
+    if (!declared || !ext) return res.status(400).json({ error: 'error.badAudio' });
+    const id = randomId(16);
+    const file = `${id}.${ext}`;
+    await fs.writeFile(path.join(store.musicDir, file), req.body);
+    const track = store.addSoundtrack(
+      { id, name: meta.data.name, slot: meta.data.slot as SoundtrackSlot, file, size: req.body.length },
+      (req as AuthedRequest).user.id,
+    );
+    res.status(201).json(track);
+  }),
+);
+
+api.patch(
+  '/admin/soundtracks/:id',
+  requireAdmin,
+  V.body(V.soundtrackMetaSchema),
+  wrap((req, res) => {
+    const track = store.updateSoundtrack(String(req.params.id), req.body as { name: string; slot: SoundtrackSlot });
+    if (!track) return res.status(404).json({ error: 'error.notFound' });
+    res.json(track);
+  }),
+);
+
+api.delete(
+  '/admin/soundtracks/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const file = store.deleteSoundtrack(String(req.params.id));
+    if (!file) return res.status(404).json({ error: 'error.notFound' });
+    await fs.rm(path.join(store.musicDir, path.basename(file)), { force: true });
+    res.status(204).end();
+  }),
+);
+
 app.all('/mcp', express.json({ limit: '2mb' }), (req, res, next) => {
   mcpHandler(store, challenges, auth.publicUrl)(req, res).catch(next);
 });
@@ -487,9 +567,19 @@ app.use(
   }),
 );
 
+app.use(
+  '/music',
+  express.static(store.musicDir, {
+    maxAge: '30d',
+    immutable: true,
+    dotfiles: 'deny',
+    setHeaders: (res) => res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"),
+  }),
+);
+
 if (existsSync(WEB_DIR)) {
   app.use(express.static(WEB_DIR, { index: false, maxAge: '1h' }));
-  app.get(/^\/(?!api|socket\.io|uploads|mcp).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
+  app.get(/^\/(?!api|socket\.io|uploads|music|mcp).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
 }
 
 app.use((err: Error & { type?: string; status?: number }, _req: Request, res: Response, _next: NextFunction) => {
@@ -551,8 +641,16 @@ function cleanOptions(raw: unknown): GameOptions {
     wordFilter: bool('wordFilter'),
     teamMode: bool('teamMode'),
     teamCount: Number.isInteger(teamCount) ? Math.min(Math.max(teamCount, 2), TEAM_COUNT_MAX) : DEFAULT_OPTIONS.teamCount,
-    music: MUSIC.includes(o.music as MusicId) ? (o.music as MusicId) : DEFAULT_OPTIONS.music,
+    music: MUSIC.includes(o.music as MusicId) ? (o.music as MusicId) : soundtrackRef(o.music, 'lobby') ?? DEFAULT_OPTIONS.music,
+    questionMusic: soundtrackRef(o.questionMusic, 'question') ?? 'default',
+    podiumMusic: soundtrackRef(o.podiumMusic, 'podium') ?? 'default',
   };
+}
+
+/** Keeps a `custom:<id>` music option only if that soundtrack exists and fits the slot. */
+function soundtrackRef(value: unknown, slot: SoundtrackSlot): `custom:${string}` | undefined {
+  const id = typeof value === 'string' ? customMusicId(value) : undefined;
+  return id && store.getSoundtrack(id)?.slot === slot ? (customMusic(id) as `custom:${string}`) : undefined;
 }
 
 function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string): Game {

@@ -38,9 +38,9 @@ export function evaluate(q: Question, a: Answer, shuffle?: number[]): Evaluation
       return { correct: false, quality: 0, neutral: true };
     case 'pin': {
       if (a.kind !== 'point') return wrong();
-      const { x, y, r } = q.pinArea;
-      // The area is a circle in relative coordinates (an ellipse on non-square images).
-      const d = Math.hypot((a.x - x) / r, (a.y - y) / r);
+      const { x, y, r, aspect = 1 } = q.pinArea;
+      // r is relative to the width; in height units the same radius is r * width / height.
+      const d = Math.hypot((a.x - x) / r, (a.y - y) / (r * aspect));
       return d <= 1 ? right(1) : wrong();
     }
     case 'quiz':

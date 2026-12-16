@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import { isScored, type HostView, type LeaderEntry, type PublicQuestion, type RevealData, type TeamEntry } from '../../shared/types';
-import { connect, emitAck, publicBaseUrl } from '../api';
+import { customMusicId, isScored, type HostView, type LeaderEntry, type PublicQuestion, type RevealData, type TeamEntry } from '../../shared/types';
+import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio, type Track } from '../audio';
 import {
   choiceLabel,
@@ -52,6 +52,22 @@ export function HostLive({ pin }: { pin: string }) {
       audio.play(null);
     };
   }, [pin]);
+
+  // Uploaded soundtracks picked in the game options.
+  const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api
+      .soundtracks()
+      .then((list) => setTrackUrls(Object.fromEntries(list.map((x) => [x.id, x.url]))))
+      .catch(() => setTrackUrls({}));
+    return () => audio.setCustom({});
+  }, []);
+  const opts = view?.options;
+  useEffect(() => {
+    if (!opts) return;
+    const url = (v: string) => trackUrls[customMusicId(v) ?? ''];
+    audio.setCustom({ lobby: url(opts.music), question: url(opts.questionMusic), podium: url(opts.podiumMusic) });
+  }, [opts?.music, opts?.questionMusic, opts?.podiumMusic, trackUrls]);
 
   // Music and sound per phase.
   const prev = useRef<HostView | undefined>(undefined);

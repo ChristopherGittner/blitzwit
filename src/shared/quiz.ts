@@ -144,6 +144,7 @@ export function sanitizeQuestion(input: unknown): Question {
       x: clamp(num(pa.x, 0.5), 0, 1),
       y: clamp(num(pa.y, 0.5), 0, 1),
       r: clamp(num(pa.r, 0.1), 0.02, 0.5),
+      ...(typeof pa.aspect === 'number' && Number.isFinite(pa.aspect) ? { aspect: clamp(pa.aspect, 0.1, 10) } : {}),
     },
     maxIdeas: clamp(Math.round(num(o.maxIdeas, 2)), 1, 3),
   };

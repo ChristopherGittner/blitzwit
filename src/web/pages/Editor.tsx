@@ -3,7 +3,7 @@ import { MAX_CHOICES, newQuestion, randomId, TIME_LIMITS, validateForPlay, withT
 import { IMAGE_TYPES, isScored, OPINION_TYPES, QUESTION_TYPES, SCORED_TYPES, THEMES, type Question, type QuestionType, type Quiz } from '../../shared/types';
 import { api, type EditableQuiz } from '../api';
 import { go } from '../App';
-import { choiceLabel, LangSwitch, Logo, PinImage, Shape, TILE_COLORS } from '../components';
+import { choiceLabel, LangSwitch, Logo, PinImage, Shape, TILE_COLORS, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 
 const TYPE_ICONS: Record<QuestionType, string> = {
@@ -288,16 +288,16 @@ function QuestionEditor({
         )}
         <div className="row">
           <button className="btn small" title={t('edit.moveUp')} onClick={() => onMove(-1)}>
-            ↑
+            <ToolIcon name="up" />
           </button>
           <button className="btn small" title={t('edit.moveDown')} onClick={() => onMove(1)}>
-            ↓
+            <ToolIcon name="down" />
           </button>
           <button className="btn small" title={t('edit.duplicateQ')} onClick={onDuplicate}>
-            ⧉
+            <ToolIcon name="copy" />
           </button>
           <button className="btn small btn-danger" title={t('edit.deleteQ')} onClick={onDelete}>
-            🗑
+            <ToolIcon name="trash" />
           </button>
         </div>
       </div>
@@ -332,6 +332,9 @@ function QuestionEditor({
                   area={q.type === 'pin' ? q.pinArea : undefined}
                   pick={q.type === 'pin'}
                   onPick={(p) => set('pinArea', { ...q.pinArea, ...p })}
+                  onAspect={(aspect) => {
+                    if (q.type === 'pin' && Math.abs((q.pinArea.aspect ?? 1) - aspect) > 0.001) set('pinArea', { ...q.pinArea, aspect });
+                  }}
                 />
                 {q.type === 'pin' && (
                   <label className="field-inline">

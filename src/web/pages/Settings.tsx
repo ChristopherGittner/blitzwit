@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AuthSettings, SmtpSettings, SsoProvider } from '../../shared/types';
+import { SOUNDTRACK_SLOTS, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { LangSwitch, Logo } from '../components';
 import { useI18n } from '../i18n';
@@ -272,6 +272,117 @@ export function Settings() {
           ＋ {t('settings.addProvider')}
         </button>
       </section>
+
+      <Soundtracks />
     </div>
+  );
+}
+
+const MB = 1024 * 1024;
+
+/** Admin list of uploaded music. Changes apply right away, without the page's Save button. */
+function Soundtracks() {
+  const { t } = useI18n();
+  const [list, setList] = useState<Soundtrack[]>();
+  const [file, setFile] = useState<File>();
+  const [name, setName] = useState('');
+  const [slot, setSlot] = useState<SoundtrackSlot>('lobby');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [inputKey, setInputKey] = useState(0);
+
+  const load = () =>
+    api
+      .soundtracks()
+      .then(setList)
+      .catch((e) => setMsg((e as Error).message));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const upload = async () => {
+    if (!file) return;
+    setBusy(true);
+    setMsg('');
+    try {
+      await api.uploadSoundtrack(file, name.trim() || file.name.replace(/\.[^.]+$/, '').slice(0, 60), slot);
+      setFile(undefined);
+      setName('');
+      setInputKey((k) => k + 1);
+      setMsg('settings.musicUploaded');
+      await load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const update = async (x: Soundtrack, patch: Partial<Pick<Soundtrack, 'name' | 'slot'>>) => {
+    const next = { ...x, ...patch };
+    if (!next.name.trim()) return;
+    try {
+      await api.updateSoundtrack(x.id, next.name.trim(), next.slot);
+      await load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
+  const remove = async (x: Soundtrack) => {
+    if (!window.confirm(t('settings.musicDeleteConfirm', { name: x.name }))) return;
+    try {
+      await api.deleteSoundtrack(x.id);
+      await load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
+  return (
+    <section className="card stack left settings-section">
+      <h3>🎵 {t('settings.music')}</h3>
+      <p className="muted">{t('settings.musicIntro')}</p>
+      {list && list.length === 0 && <p className="muted small">{t('settings.musicEmpty')}</p>}
+      {list?.map((x) => (
+        <div key={x.id} className="soundtrack-row">
+          <input
+            className="input"
+            defaultValue={x.name}
+            maxLength={60}
+            aria-label={t('settings.musicName')}
+            onBlur={(e) => e.target.value.trim() !== x.name && void update(x, { name: e.target.value })}
+          />
+          <select className="select" value={x.slot} aria-label={t('settings.musicSlot')} onChange={(e) => void update(x, { slot: e.target.value as SoundtrackSlot })}>
+            {SOUNDTRACK_SLOTS.map((sl) => (
+              <option key={sl} value={sl}>
+                {t(`settings.slot.${sl}`)}
+              </option>
+            ))}
+          </select>
+          <audio controls preload="none" src={x.url} />
+          <span className="muted small">{(x.size / MB).toFixed(1)} MB</span>
+          <button className="btn btn-danger" onClick={() => void remove(x)}>
+            🗑 {t('common.delete')}
+          </button>
+        </div>
+      ))}
+      <div className="soundtrack-upload">
+        <input key={inputKey} type="file" accept="audio/*,.mp3,.ogg,.opus,.wav,.flac,.m4a,.webm" onChange={(e) => setFile(e.target.files?.[0])} />
+        <input className="input" placeholder={t('settings.musicName')} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        <select className="select" value={slot} aria-label={t('settings.musicSlot')} onChange={(e) => setSlot(e.target.value as SoundtrackSlot)}>
+          {SOUNDTRACK_SLOTS.map((sl) => (
+            <option key={sl} value={sl}>
+              {t(`settings.slot.${sl}`)}
+            </option>
+          ))}
+        </select>
+        <button className="btn btn-primary" disabled={!file || busy} onClick={() => void upload()}>
+          ⬆ {busy ? t('common.loading') : t('settings.musicUpload')}
+        </button>
+      </div>
+      <p className="muted small">{t('settings.musicHint')}</p>
+      {msg && <p className={msg === 'settings.musicUploaded' ? 'ok-text' : 'error'}>{t(msg)}</p>}
+    </section>
   );
 }

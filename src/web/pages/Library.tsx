@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_OPTIONS, MUSIC, TEAM_COUNT_MAX, type GameOptions, type MusicId, type QuizSummary } from '../../shared/types';
+import { DEFAULT_OPTIONS, MUSIC, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio } from '../audio';
 import { LangSwitch, Logo, Modal, ZoomQr } from '../components';
@@ -178,6 +178,36 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [tracks, setTracks] = useState<Soundtrack[]>([]);
+  useEffect(() => {
+    api
+      .soundtracks()
+      .then((list) => {
+        setTracks(list);
+        // Forget picks of soundtracks that were deleted since.
+        const known = (v: string, slot: Soundtrack['slot']) => list.some((x) => x.slot === slot && customMusic(x.id) === v);
+        setOpts((o) => ({
+          ...o,
+          music: customMusicId(o.music) && !known(o.music, 'lobby') ? DEFAULT_OPTIONS.music : o.music,
+          questionMusic: o.questionMusic === 'default' || known(o.questionMusic, 'question') ? o.questionMusic : 'default',
+          podiumMusic: o.podiumMusic === 'default' || known(o.podiumMusic, 'podium') ? o.podiumMusic : 'default',
+        }));
+      })
+      .catch(() => setTracks([]));
+  }, []);
+  const ofSlot = (slot: Soundtrack['slot']) => tracks.filter((x) => x.slot === slot);
+  const preview = (value: string, slot: Soundtrack['slot']) => {
+    const url = tracks.find((x) => customMusic(x.id) === value)?.url;
+    audio.unlock();
+    audio.setCustom({ [slot]: url });
+    if (slot === 'lobby' && !url) audio.setStyle(value);
+    audio.play(null);
+    audio.play(slot);
+    window.setTimeout(() => {
+      audio.play(null);
+      audio.setCustom({});
+    }, 6000);
+  };
 
   const start = async () => {
     setBusy(true);
@@ -234,12 +264,9 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
             className="select"
             value={opts.music}
             onChange={(e) => {
-              const music = e.target.value as MusicId;
+              const music = e.target.value as GameOptions['music'];
               setOpts({ ...opts, music });
-              audio.unlock();
-              audio.setStyle(music);
-              audio.play('lobby');
-              window.setTimeout(() => audio.play(null), 4000);
+              preview(music, 'lobby');
             }}
           >
             {MUSIC.map((m) => (
@@ -247,8 +274,41 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
                 {t(`music.${m}`)}
               </option>
             ))}
+            {ofSlot('lobby').length > 0 && (
+              <optgroup label={t('music.uploaded')}>
+                {ofSlot('lobby').map((x) => (
+                  <option key={x.id} value={customMusic(x.id)}>
+                    {x.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </label>
+        {(['question', 'podium'] as const).map(
+          (slot) =>
+            ofSlot(slot).length > 0 && (
+              <label key={slot} className="field-inline">
+                ♫ {t(`host.${slot}Music`)}
+                <select
+                  className="select"
+                  value={slot === 'question' ? opts.questionMusic : opts.podiumMusic}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setOpts({ ...opts, [slot === 'question' ? 'questionMusic' : 'podiumMusic']: v });
+                    preview(v, slot);
+                  }}
+                >
+                  <option value="default">{t('music.builtIn')}</option>
+                  {ofSlot(slot).map((x) => (
+                    <option key={x.id} value={customMusic(x.id)}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ),
+        )}
       </div>
       {error && <p className="error">{t(error)}</p>}
       <div className="row end">

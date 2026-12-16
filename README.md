@@ -68,6 +68,7 @@ under **Users**. Players never need an account.
 | `MAX_PLAYERS`    | `500`   | Players per live game. |
 | `MAX_GAMES`      | `200`   | Live games at the same time (each host can run 5). |
 | `MAX_SOCKETS_PER_IP` | `100` | Open realtime connections per client IP. Raise it if a whole school shares one IP. |
+| `MAX_SOUNDTRACK_MB` | `25` | Largest music file an admin can upload (Settings → Music). Files live in `DATA_DIR/music`. |
 
 ### Data and backups
 

@@ -54,3 +54,26 @@ test('socket payloads', () => {
   bad(S.playerJoin, { pin: '123456', name: 'x'.repeat(41) });
   bad(S.hostCreate, { quizId: '../etc', options: {} });
 });
+
+test('pin area is a circle on wide images', async () => {
+  const { evaluate } = await import('../src/shared/scoring.ts');
+  const q = sanitizeQuiz({
+    title: 'T',
+    questions: [{ type: 'pin', text: 'P', image: '/x.png', pinArea: { x: 0.5, y: 0.5, r: 0.1, aspect: 2 } }],
+  }).questions[0];
+  const hit = (x: number, y: number) => evaluate(q, { kind: 'point', x, y }).correct;
+  // r = 0.1 of the width; on a 2:1 image that is 0.2 of the height.
+  assert.equal(hit(0.59, 0.5), true);
+  assert.equal(hit(0.61, 0.5), false);
+  assert.equal(hit(0.5, 0.69), true);
+  assert.equal(hit(0.5, 0.71), false);
+});
+
+test('game options accept custom music refs only in the right shape', () => {
+  ok(V.gameOptions, { music: 'chill', questionMusic: 'default', podiumMusic: 'custom:abcdefgh2345' });
+  bad(V.gameOptions, { music: 'custom:../../etc' });
+  bad(V.gameOptions, { questionMusic: 'bouncy' });
+  ok(V.soundtrackMetaSchema, { name: 'Theme', slot: 'lobby' });
+  bad(V.soundtrackMetaSchema, { name: '', slot: 'lobby' });
+  bad(V.soundtrackMetaSchema, { name: 'x', slot: 'boss' });
+});

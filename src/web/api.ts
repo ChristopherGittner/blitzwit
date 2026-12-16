@@ -15,6 +15,8 @@ import type {
   Report,
   ReportSummary,
   Role,
+  Soundtrack,
+  SoundtrackSlot,
   User,
 } from '../shared/types';
 
@@ -144,6 +146,17 @@ export const api = {
   challengeAnswer: (id: string, token: string, index: number, answer: Answer | null) =>
     req<ChallengeFeedback>('POST', `/api/play/challenge/${id}/answer`, { token, index, answer }),
   upload: (file: File) => req<{ url: string }>('POST', '/api/uploads', file, file.type),
+  soundtracks: () => req<Soundtrack[]>('GET', '/api/soundtracks'),
+  uploadSoundtrack: (file: File, name: string, slot: SoundtrackSlot) =>
+    req<Soundtrack>(
+      'POST',
+      `/api/admin/soundtracks?${new URLSearchParams({ name, slot })}`,
+      file,
+      file.type || audioTypeFromName(file.name),
+    ),
+  updateSoundtrack: (id: string, name: string, slot: SoundtrackSlot) =>
+    req<Soundtrack>('PATCH', `/api/admin/soundtracks/${encodeURIComponent(id)}`, { name, slot }),
+  deleteSoundtrack: (id: string) => req<void>('DELETE', `/api/admin/soundtracks/${encodeURIComponent(id)}`),
 };
 
 export function connect(asHost: boolean): Socket {
@@ -152,4 +165,11 @@ export function connect(asHost: boolean): Socket {
 
 export function emitAck<T>(socket: Socket, event: string, payload: unknown): Promise<T> {
   return new Promise((resolve) => socket.emit(event, payload, (res: T) => resolve(res)));
+}
+
+/** Some browsers leave File.type empty for audio; guess it from the extension. */
+function audioTypeFromName(name: string): string {
+  const ext = name.toLowerCase().split('.').pop() ?? '';
+  const map: Record<string, string> = { mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/mp4', webm: 'audio/webm' };
+  return map[ext] ?? 'application/octet-stream';
 }

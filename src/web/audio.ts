@@ -367,12 +367,56 @@ class AudioEngine {
     }
   }
 
+  /** Uploaded soundtracks (URLs) that replace the built-in loop for a track. */
+  private custom: Partial<Record<Track, string>> = {};
+  private file?: { el: HTMLAudioElement; node: MediaElementAudioSourceNode; url: string };
+
+  /** Use uploaded files for some tracks; tracks without one keep the built-in music. */
+  setCustom(custom: Partial<Record<Track, string | undefined>>): void {
+    const next: Partial<Record<Track, string>> = {};
+    for (const k of Object.keys(custom) as Track[]) if (custom[k]) next[k] = custom[k];
+    const changed = this.current && next[this.current] !== this.custom[this.current];
+    this.custom = next;
+    if (changed) {
+      const track = this.current!;
+      this.current = undefined;
+      this.play(track);
+    }
+  }
+
+  private stopFile() {
+    if (!this.file) return;
+    const { el, node } = this.file;
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+    node.disconnect();
+    this.file = undefined;
+  }
+
+  private playFile(url: string) {
+    if (!this.ctx || !this.musicBus) return;
+    const el = new Audio();
+    el.loop = true;
+    el.preload = 'auto';
+    el.src = url;
+    const node = this.ctx.createMediaElementSource(el);
+    node.connect(this.musicBus);
+    this.file = { el, node, url };
+    el.play().catch(() => {
+      /* autoplay blocked or file broken: stay silent */
+    });
+  }
+
   play(track: Track | null): void {
     if (track === this.current) return;
     this.current = track ?? undefined;
     if (this.schedTimer) window.clearInterval(this.schedTimer);
     this.schedTimer = undefined;
+    this.stopFile();
     if (!track || !this.ctx) return;
+    const url = this.custom[track];
+    if (url) return this.playFile(url);
     this.step = 0;
     this.nextTime = this.ctx.currentTime + 0.1;
     this.schedTimer = window.setInterval(() => this.scheduler(), 25);

@@ -53,11 +53,15 @@ export interface ScaleSpec {
   maxLabel: string;
 }
 
-/** Circle on an image, in relative coordinates (0..1 of width / height). r is relative to the width. */
+/**
+ * Circle on an image, in relative coordinates (0..1 of width / height). r is relative to the width.
+ * aspect is the image's width / height, so the circle stays round on non-square images.
+ */
 export interface PinArea {
   x: number;
   y: number;
   r: number;
+  aspect?: number;
 }
 
 export type ImageEffect = 'none' | 'reveal';
@@ -132,6 +136,24 @@ export type Phase = 'lobby' | 'getready' | 'question' | 'reveal' | 'vote' | 'sco
 export type MusicId = 'bouncy' | 'chill' | 'arcade';
 export const MUSIC: MusicId[] = ['bouncy', 'chill', 'arcade'];
 
+/** Where an uploaded soundtrack can be used. */
+export type SoundtrackSlot = 'lobby' | 'question' | 'podium';
+export const SOUNDTRACK_SLOTS: SoundtrackSlot[] = ['lobby', 'question', 'podium'];
+
+/** An audio file an admin uploaded, played instead of the built-in music. */
+export interface Soundtrack {
+  id: string;
+  name: string;
+  slot: SoundtrackSlot;
+  url: string;
+  size: number;
+  createdAt: string;
+}
+
+/** Game option value that points to an uploaded soundtrack. */
+export const customMusic = (id: string) => `custom:${id}`;
+export const customMusicId = (value: string | undefined) => (value?.startsWith('custom:') ? value.slice(7) : undefined);
+
 export interface GameOptions {
   /** Randomise answer order for quiz questions. */
   shuffleAnswers: boolean;
@@ -146,8 +168,12 @@ export interface GameOptions {
   /** Team mode: players play in 2-4 teams, team score = average of members. */
   teamMode: boolean;
   teamCount: number;
-  /** Lobby / scoreboard music. */
-  music: MusicId;
+  /** Lobby / scoreboard music: a built-in style or `custom:<soundtrack id>`. */
+  music: MusicId | `custom:${string}`;
+  /** Question music: 'default' (built-in) or `custom:<soundtrack id>`. */
+  questionMusic: string;
+  /** Podium music: 'default' (built-in) or `custom:<soundtrack id>`. */
+  podiumMusic: string;
 }
 
 export const DEFAULT_OPTIONS: GameOptions = {
@@ -159,6 +185,8 @@ export const DEFAULT_OPTIONS: GameOptions = {
   teamMode: false,
   teamCount: 2,
   music: 'bouncy',
+  questionMusic: 'default',
+  podiumMusic: 'default',
 };
 
 export const AVATARS = ['🦊', '🐼', '🦉', '🐙', '🦄', '🐸', '🐧', '🦁', '🐨', '🦖', '🐝', '🐳', '🦩', '🐢', '🦔', '🐯'];
