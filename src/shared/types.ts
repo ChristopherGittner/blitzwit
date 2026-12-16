@@ -168,7 +168,7 @@ export interface GameOptions {
   /** Team mode: players play in 2-4 teams, team score = average of members. */
   teamMode: boolean;
   teamCount: number;
-  /** Lobby / scoreboard music: a built-in style or `custom:<soundtrack id>`. */
+  /** Lobby music: a built-in style or `custom:<soundtrack id>`. */
   music: MusicId | `custom:${string}`;
   /** Question music: 'default' (built-in) or `custom:<soundtrack id>`. */
   questionMusic: string;

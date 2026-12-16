@@ -83,7 +83,7 @@ export function HostLive({ pin }: { pin: string }) {
       question: slide || hasVideo ? null : 'question',
       vote: 'question',
       reveal: null,
-      scoreboard: 'lobby',
+      scoreboard: null,
       podium: null,
     };
     // The "start" jingle is a short fanfare of its own: let it finish before the question music,

@@ -357,7 +357,7 @@ class AudioEngine {
 
   private style = 'bouncy';
 
-  /** Pick the lobby/scoreboard loop: bouncy, chill or arcade. */
+  /** Pick the lobby loop: bouncy, chill or arcade. */
   setStyle(style: string): void {
     if (!LOBBY_STYLES[style] || style === this.style) return;
     this.style = style;
