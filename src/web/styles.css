@@ -1011,3 +1011,13 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .audio-clip { display: flex; justify-content: center; padding: 12px; }
 .audio-speaker { font-size: 4rem; width: 120px; height: 120px; border-radius: 50%; border: 5px solid var(--ink, #1b1d4d); background: #fff; cursor: pointer; }
 .audio-speaker.on { animation: pulse 0.9s ease-in-out infinite; }
+
+/* ---------- buzzer ---------- */
+.buzzer-button { width: min(70vw, 280px); aspect-ratio: 1; border-radius: 50%; border: 8px solid var(--ink, #1b1d4d); background: radial-gradient(circle at 35% 30%, #ff8a8a, #e03131 60%, #a51111); color: #fff; font: inherit; font-size: 2.6rem; font-weight: 800; box-shadow: 0 10px 0 var(--ink, #1b1d4d); cursor: pointer; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); }
+.buzzer-button:active { transform: translateY(8px); box-shadow: 0 2px 0 var(--ink, #1b1d4d); }
+.buzz-card { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 36px; }
+.buzz-who { font-size: 2.6rem; font-weight: 800; }
+.judge-ok { background: #51cf66; color: #fff; }
+.judge-bad { background: #ff6b6b; color: #fff; }
+.buzz-open { font-size: 2rem; font-weight: 800; color: #fff; text-align: center; margin-top: 12px; }
+.answer-peek { position: fixed; left: 16px; bottom: 16px; opacity: 0.85; user-select: none; touch-action: none; }

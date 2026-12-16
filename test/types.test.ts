@@ -80,3 +80,33 @@ test('a live game plays the new types end to end', () => {
   assert.equal(game.answer(a.playerId, 2, { kind: 'groups', groups: [5, 0, 0] }).ok, false);
   game.dispose();
 });
+
+test('buzzer: first buzz pauses the clock, host judges, wrong players are out', () => {
+  const bq = sanitizeQuiz({ questions: [{ type: 'buzzer', text: 'Capital of Peru?', accepted: ['Lima'] }] });
+  let host: HostView | undefined;
+  const views = new Map<string, PlayerView>();
+  const io: GameIO = { toHost: (v) => (host = v), toPlayer: (id, v) => views.set(id, v), kick: () => {}, finished: () => {} };
+  const game = new Game('222222', bq, { ...DEFAULT_OPTIONS }, io);
+  const a = game.join({ name: 'Ann' });
+  const b = game.join({ name: 'Ben' });
+  assert.ok(a.ok && b.ok);
+  game.start();
+  game.next();
+  assert.deepEqual(host!.answerKey, ['Lima']);
+  assert.equal(views.get(a.playerId)!.buzz!.state, 'open');
+  assert.equal(game.buzz(a.playerId, 0).ok, true);
+  assert.equal(game.buzz(b.playerId, 0).ok, false, 'only one buzz at a time');
+  assert.equal(host!.paused, true);
+  assert.equal(views.get(b.playerId)!.buzz!.state, 'other');
+  game.judge(false);
+  assert.equal(host!.phase, 'question');
+  assert.equal(views.get(a.playerId)!.buzz!.state, 'out');
+  assert.equal(game.buzz(a.playerId, 0).ok, false, 'wrong players cannot buzz again');
+  assert.equal(game.buzz(b.playerId, 0).ok, true);
+  game.judge(true);
+  assert.equal(host!.phase, 'reveal');
+  assert.equal(host!.reveal!.buzzWinner!.name, 'Ben');
+  assert.ok(views.get(b.playerId)!.score > 0);
+  assert.equal(views.get(a.playerId)!.score, 0);
+  game.dispose();
+});

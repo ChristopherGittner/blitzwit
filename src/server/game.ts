@@ -94,6 +94,9 @@ export class Game {
   private ideas: BrainstormIdea[] = [];
   private votes = new Map<string, number[]>();
   private voted = false;
+  // Buzzer state for the current question.
+  private buzzedBy?: string;
+  private pausedLeft = 0;
 
   constructor(
     readonly pin: string,
@@ -259,6 +262,7 @@ export class Game {
     this.ideas = [];
     this.votes.clear();
     this.voted = false;
+    this.buzzedBy = undefined;
     for (const p of this.players.values()) p.lastResult = undefined;
     if (this.questions[i].type === 'slide') {
       // Slides have no answers and no timer: show them straight away.
@@ -300,6 +304,54 @@ export class Game {
     return { ok: true };
   }
 
+  // ---------- buzzer ----------
+
+  /** A player hits the buzzer: the clock stops and the host judges their spoken answer. */
+  buzz(playerId: string, questionIndex: number): { ok: boolean; error?: string } {
+    this.touch();
+    const p = this.players.get(playerId);
+    const q = this.questions[this.qIndex];
+    if (!p) return { ok: false, error: 'error.notInGame' };
+    if (this.phase !== 'question' || questionIndex !== this.qIndex || q?.type !== 'buzzer') return { ok: false, error: 'error.tooLate' };
+    if (this.buzzedBy) return { ok: false, error: 'error.tooSlow' };
+    if (p.answers[this.qIndex]) return { ok: false, error: 'error.alreadyAnswered' };
+    this.buzzedBy = p.id;
+    this.pausedLeft = Math.max(this.deadline - Date.now(), 0);
+    this.clearTimer();
+    p.answers[this.qIndex] = {
+      answer: { kind: 'buzz', correct: false },
+      elapsedMs: Math.min(Date.now() - this.questionStart, q.timeLimit * 1000),
+      ev: { correct: false, quality: 0, neutral: false },
+      points: 0,
+    };
+    this.broadcast();
+    return { ok: true };
+  }
+
+  /** Host decides whether the buzzing player's answer was right. */
+  judge(correct: boolean): void {
+    this.touch();
+    const p = this.buzzedBy ? this.players.get(this.buzzedBy) : undefined;
+    if (this.phase !== 'question' || !p) return;
+    const rec = p.answers[this.qIndex]!;
+    rec.answer = { kind: 'buzz', correct };
+    rec.ev = evaluate(this.questions[this.qIndex], rec.answer);
+    this.buzzedBy = undefined;
+    if (correct || this.allAnswered()) return this.endQuestion();
+    // Wrong: the others may buzz again, the clock runs on.
+    this.deadline = Date.now() + this.pausedLeft;
+    this.schedule(this.pausedLeft + 300, () => this.endQuestion());
+    this.broadcast();
+  }
+
+  private buzzView(p: Player): PlayerView['buzz'] {
+    const q = this.questions[this.qIndex];
+    if (this.phase !== 'question' || q?.type !== 'buzzer') return undefined;
+    if (this.buzzedBy === p.id) return { state: 'you' };
+    if (this.buzzedBy) return { state: 'other', name: this.players.get(this.buzzedBy)?.name };
+    return { state: p.answers[this.qIndex] ? 'out' : 'open' };
+  }
+
   /** Map choice indices from display order back to original order (order answers stay as display indices). */
   private toOriginal(a: Answer, shuffle: number[]): Answer {
     if (a.kind === 'choice') return { kind: 'choice', indices: [...new Set(a.indices.map((i) => shuffle[i]))] };
@@ -330,6 +382,7 @@ export class Game {
   private endQuestion(): void {
     if (this.phase !== 'question') return;
     this.clearTimer();
+    this.buzzedBy = undefined;
     const q = this.questions[this.qIndex];
     const ranksBefore = this.rankMap();
     const scored = isScored(q.type);
@@ -510,6 +563,7 @@ export class Game {
   }
 
   private remainingMs(): number {
+    if (this.buzzedBy) return this.pausedLeft;
     return this.phase === 'question' || this.phase === 'vote' ? Math.max(this.deadline - Date.now(), 0) : 0;
   }
 
@@ -583,9 +637,12 @@ export class Game {
         data.groupSolution = q.groups.map((name, g) => ({ name, items: q.choices.filter((c) => c.group === g).map((c) => c.text) }));
         data.allCorrectCount = recs.filter((r) => r.ev.correct).length;
         break;
-      case 'buzzer':
+      case 'buzzer': {
         data.accepted = q.accepted;
+        const winner = [...this.players.values()].find((p) => p.answers[this.qIndex]?.ev.correct);
+        if (winner) data.buzzWinner = { name: winner.name, avatar: winner.avatar };
         break;
+      }
       case 'pin':
       case 'droppin':
         data.points = recs
@@ -636,6 +693,9 @@ export class Game {
   }
 
   hostView(): HostView {
+    const q = this.questions[this.qIndex];
+    const buzzer = q?.type === 'buzzer';
+    const buzzing = this.buzzedBy ? this.players.get(this.buzzedBy) : undefined;
     const showQuestion = ['getready', 'question', 'reveal', 'vote'].includes(this.phase);
     return {
       pin: this.pin,
@@ -662,6 +722,9 @@ export class Game {
       locked: this.locked,
       options: this.options,
       reportId: this.reportId,
+      buzz: buzzer && buzzing ? { playerId: buzzing.id, name: buzzing.name, avatar: buzzing.avatar } : undefined,
+      paused: !!this.buzzedBy,
+      answerKey: buzzer && this.phase === 'question' ? q.accepted : undefined,
     };
   }
 
@@ -699,6 +762,8 @@ export class Game {
       voteIdeas:
         this.phase === 'vote' ? this.ideas.filter((i) => !i.authors.has(p.id)).map(({ id, text }) => ({ id, text })) : undefined,
       voted: this.phase === 'vote' ? this.votes.has(p.id) : undefined,
+      buzz: this.buzzView(p),
+      paused: !!this.buzzedBy,
     };
   }
 

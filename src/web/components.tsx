@@ -169,10 +169,12 @@ export function Countdown({
   remainingMs,
   total,
   tickSound = false,
+  paused = false,
 }: {
   remainingMs: number;
   total: number;
   tickSound?: boolean;
+  paused?: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const endRef = useRef(Date.now() + remainingMs);
@@ -184,13 +186,13 @@ export function Countdown({
     const id = window.setInterval(() => setNow(Date.now()), 100);
     return () => window.clearInterval(id);
   }, []);
-  const left = Math.max(endRef.current - now, 0);
+  const left = paused ? remainingMs : Math.max(endRef.current - now, 0);
   const secs = Math.ceil(left / 1000);
   useEffect(() => {
-    if (tickSound && secs !== lastSec.current && secs <= 5 && secs > 0)
+    if (tickSound && !paused && secs !== lastSec.current && secs <= 5 && secs > 0)
       audio.sfx("tick");
     lastSec.current = secs;
-  }, [secs, tickSound]);
+  }, [secs, tickSound, paused]);
   const frac = total > 0 ? left / (total * 1000) : 0;
   const r = 34;
   const c = 2 * Math.PI * r;

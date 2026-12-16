@@ -15,7 +15,8 @@ export type Sfx =
   | 'whoosh'
   | 'drumroll'
   | 'fanfare'
-  | 'start';
+  | 'start'
+  | 'buzz';
 
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -625,6 +626,11 @@ class AudioEngine {
           this.tone(midi(n), t + d, l, 'sawtooth', 0.1, bus, 3000);
           this.tone(midi(n - 12), t + d, l, 'square', 0.06, bus, 2000);
         });
+        break;
+      case 'buzz':
+        // A loud game-show buzzer: two detuned square waves.
+        this.tone(140, t, 0.55, 'square', 0.22, bus, 2500);
+        this.tone(147, t, 0.55, 'sawtooth', 0.12, bus, 2500);
         break;
       case 'start':
         [60, 67, 72].forEach((n, i) => this.tone(midi(n), t + i * 0.12, 0.3, 'square', 0.12, bus));

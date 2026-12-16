@@ -756,6 +756,10 @@ io.on('connection', (socket: Socket) => {
   socket.on('host:start', (_p: unknown, ack: unknown) => safeAck(ack)(hostGame()?.start() ?? { ok: false }));
   socket.on('host:next', () => hostGame()?.next());
   socket.on('host:end', () => hostGame()?.endNow());
+  socket.on('host:judge', (payload: unknown) => {
+    const p = V.parsePayload(V.socketSchemas.hostJudge, payload);
+    if (p) hostGame()?.judge(p.correct);
+  });
   socket.on('host:kick', (payload: unknown) => {
     const p = V.parsePayload(V.socketSchemas.hostKick, payload);
     if (p) hostGame()?.kick(p.playerId);
@@ -822,6 +826,15 @@ io.on('connection', (socket: Socket) => {
     const p = V.parsePayload(V.socketSchemas.playerAnswer, payload);
     if (!p) return reply({ ok: false, error: 'error.badAnswer' });
     reply(game.answer(data.playerId, p.questionIndex, p.answer));
+  });
+
+  socket.on('player:buzz', (payload: unknown, ack: unknown) => {
+    const reply = safeAck(ack);
+    const game = data.pin ? games.get(data.pin) : undefined;
+    if (!game || !data.playerId) return reply({ ok: false, error: 'error.notInGame' });
+    const p = V.parsePayload(V.socketSchemas.playerBuzz, payload);
+    if (!p) return reply({ ok: false, error: 'error.badRequest' });
+    reply(game.buzz(data.playerId, p.questionIndex));
   });
 
   socket.on('player:vote', (payload: unknown, ack: unknown) => {

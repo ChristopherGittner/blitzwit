@@ -44,8 +44,8 @@ export function evaluate(q: Question, a: Answer, shuffle?: number[]): Evaluation
       return d <= 1 ? right(1) : wrong();
     }
     case 'buzzer':
-      // Judged by the host in the game; never evaluated from an answer.
-      return wrong();
+      // Judged by the host in the game.
+      return a.kind === 'buzz' && a.correct ? right(1) : wrong();
     case 'estimate': {
       if (a.kind !== 'number' || !Number.isFinite(a.value)) return wrong();
       const { answer, margin } = q.estimate;
@@ -140,6 +140,8 @@ export function describeAnswer(q: Question, a: Answer | undefined, shuffle?: num
       return `(${Math.round(a.x * 100)}%, ${Math.round(a.y * 100)}%)`;
     case 'ideas':
       return a.values.join(' | ');
+    case 'buzz':
+      return a.correct ? '🔔 ✔' : '🔔 ✖';
     case 'pairs':
       return a.pairs.map((disp, left) => `${q.choices[left]?.text ?? '?'} = ${q.choices[shuffle ? shuffle[disp] : disp]?.match ?? '?'}`).join(', ');
     case 'groups':

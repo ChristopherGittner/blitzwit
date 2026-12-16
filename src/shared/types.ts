@@ -181,7 +181,8 @@ export type Answer =
   | { kind: 'point'; x: number; y: number } // pin, droppin
   | { kind: 'ideas'; values: string[] } // brainstorm
   | { kind: 'pairs'; pairs: number[] } // match: pairs[left index] = displayed right index
-  | { kind: 'groups'; groups: number[] }; // groups: group index per displayed item
+  | { kind: 'groups'; groups: number[] } // groups: group index per displayed item
+  | { kind: 'buzz'; correct: boolean }; // buzzer: recorded by the game when the host judges
 
 export type Phase = 'lobby' | 'getready' | 'question' | 'reveal' | 'vote' | 'scoreboard' | 'podium';
 
@@ -336,6 +337,8 @@ export interface RevealData {
   groupSolution?: { name: string; items: string[] }[];
   /** match / groups: players who got everything right. */
   allCorrectCount?: number;
+  /** buzzer: who got it. */
+  buzzWinner?: { name: string; avatar: string };
   /** brainstorm */
   ideas?: Idea[];
   voted?: boolean;
@@ -370,6 +373,11 @@ export interface HostView {
   locked: boolean;
   options: GameOptions;
   reportId?: string;
+  /** buzzer: who is answering right now, and whether the clock is paused. */
+  buzz?: { playerId: string; name: string; avatar: string };
+  paused?: boolean;
+  /** buzzer: the answer key. Only on the host's own screen (never on the TV view). */
+  answerKey?: string[];
 }
 
 export interface PlayerView {
@@ -394,6 +402,9 @@ export interface PlayerView {
   showText: boolean;
   /** Name of the player directly ahead (for "x points behind ..."). */
   ahead?: { name: string; gap: number };
+  /** buzzer: open = may buzz, you = your turn to answer, other = someone else answers, out = wrong already. */
+  buzz?: { state: 'open' | 'you' | 'other' | 'out'; name?: string };
+  paused?: boolean;
   /** brainstorm vote phase: ideas to vote on (own ideas excluded). */
   voteIdeas?: { id: number; text: string }[];
   voted?: boolean;

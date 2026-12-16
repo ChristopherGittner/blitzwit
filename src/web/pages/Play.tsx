@@ -256,6 +256,9 @@ function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
           </div>
         );
       }
+      if (view.question?.type === 'buzzer' && view.buzz) {
+        return <BuzzerPad view={view} onBuzz={() => emitAck(socket, 'player:buzz', { questionIndex: view.questionIndex })} />;
+      }
       if (view.answered) return <LockedIn />;
       return (
         <AnswerForm
@@ -740,6 +743,58 @@ function GroupsAnswer({ q, onSubmit }: { q: PublicQuestion; onSubmit: (groups: n
       <button className="btn btn-primary btn-big" disabled={!done} onClick={() => onSubmit(picked as number[])}>
         {t('play.submit')}
       </button>
+    </div>
+  );
+}
+
+function BuzzerPad({ view, onBuzz }: { view: PlayerView; onBuzz: () => Promise<unknown> }) {
+  const { t } = useI18n();
+  const b = view.buzz!;
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (b.state === 'you') {
+      audio.sfx('buzz');
+      navigator.vibrate?.(200);
+    }
+  }, [b.state]);
+  return (
+    <div className="stack center pop-in buzzer-pad">
+      {view.showText && view.question && <h2 className="q-text-small">{view.question.text}</h2>}
+      {b.state === 'open' && (
+        <>
+          <button
+            className="buzzer-button"
+            onClick={async () => {
+              const res = (await onBuzz()) as { ok: boolean; error?: string };
+              setErr(res.ok ? '' : (res.error ?? ''));
+            }}
+          >
+            {t('play.buzz')}
+          </button>
+          <p>{t('play.buzzHint')}</p>
+          {err && <p className="error">{t(err)}</p>}
+        </>
+      )}
+      {b.state === 'you' && (
+        <>
+          <div className="locked-in bounce">🔔</div>
+          <h1>{t('play.yourTurn')}</h1>
+          <p>{t('play.sayAnswer')}</p>
+        </>
+      )}
+      {b.state === 'other' && (
+        <>
+          <div className="locked-in">⏸</div>
+          <h2>{t('play.otherBuzzed', { name: b.name ?? '?' })}</h2>
+        </>
+      )}
+      {b.state === 'out' && (
+        <>
+          <div className="locked-in">✖</div>
+          <h2>{t('play.buzzOut')}</h2>
+          <p className="pulse">{t('play.waitingOthers')}</p>
+        </>
+      )}
     </div>
   );
 }

@@ -205,6 +205,8 @@ export const socketSchemas = {
     answer: answerSchema,
   }),
   playerVote: z.object({ ids: z.array(s(64)).max(10) }),
+  playerBuzz: z.object({ questionIndex: z.number().int().min(0).max(MAX_QUESTIONS) }),
+  hostJudge: z.object({ correct: z.boolean() }),
 };
 
 // ---------- helpers ----------

@@ -191,7 +191,8 @@ export function HostLive({ pin }: { pin: string }) {
       )}
       {view.phase === 'getready' && <GetReady view={view} />}
       {view.phase === 'question' && q?.type === 'slide' && <SlideScreen q={q} onNext={next} />}
-      {view.phase === 'question' && q?.type !== 'slide' && <QuestionScreen view={view} onSkip={next} />}
+      {view.phase === 'question' && q?.type === 'buzzer' && <BuzzerScreen view={view} onSkip={next} onJudge={(correct) => emit('host:judge', { correct })} />}
+      {view.phase === 'question' && q?.type !== 'slide' && q?.type !== 'buzzer' && <QuestionScreen view={view} onSkip={next} />}
       {view.phase === 'vote' && <VoteScreen view={view} onNext={next} />}
       {view.phase === 'reveal' && <RevealScreen view={view} onNext={next} />}
       {view.phase === 'scoreboard' && <Scoreboard entries={view.leaderboard} teams={view.teams} onNext={next} />}
@@ -372,6 +373,59 @@ function QuestionScreen({ view, onSkip }: { view: HostView; onSkip: () => void }
   );
 }
 
+function BuzzerScreen({ view, onSkip, onJudge }: { view: HostView; onSkip: () => void; onJudge: (correct: boolean) => void }) {
+  const { t } = useI18n();
+  const q = view.question!;
+  const [peek, setPeek] = useState(false);
+  const buzzed = view.buzz?.playerId;
+  useEffect(() => {
+    if (buzzed) audio.sfx('buzz');
+  }, [buzzed]);
+  return (
+    <div className="question-screen">
+      <QuestionHeader q={q} />
+      <div className="q-middle">
+        <Countdown remainingMs={view.remainingMs} total={q.timeLimit} tickSound paused={view.paused} />
+        <div className="q-media">
+          {view.buzz ? (
+            <div className="buzz-card card pop-in">
+              <div className="buzz-who bounce">
+                🔔 {view.buzz.avatar} {view.buzz.name}
+              </div>
+              <p>{t('host.buzzJudge')}</p>
+              <div className="row center">
+                <button className="btn btn-big judge-ok" onClick={() => onJudge(true)}>
+                  ✔ {t('host.judgeRight')}
+                </button>
+                <button className="btn btn-big judge-bad" onClick={() => onJudge(false)}>
+                  ✖ {t('host.judgeWrong')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <QuestionMedia q={q} playing revealMs={q.timeLimit * 1000} />
+              <div className="buzz-open pulse">🔔 {t('host.buzzOpen')}</div>
+            </>
+          )}
+        </div>
+        <div className="answer-count">
+          <strong>{view.answeredCount}</strong>
+          <span>{t('host.buzzes')}</span>
+          <button className="btn small" onClick={onSkip}>
+            {t('host.skip')} ⏭
+          </button>
+        </div>
+      </div>
+      {view.answerKey && view.answerKey.length > 0 && (
+        <button className="btn small answer-peek" onPointerDown={() => setPeek(true)} onPointerUp={() => setPeek(false)} onPointerLeave={() => setPeek(false)}>
+          👁 {peek ? view.answerKey.join(' / ') : t('host.holdToPeek')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ChoicesBoard({ q, reveal }: { q: PublicQuestion; reveal?: RevealData }) {
   const { t } = useI18n();
   if (q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll' || q.type === 'oddone' || q.type === 'audio') {
@@ -545,6 +599,29 @@ function RevealScreen({ view, onNext }: { view: HostView; onNext: () => void }) 
           </div>
         )}
         {q.type === 'slider' && q.slider && <SliderReveal q={q} r={r} />}
+        {q.type === 'buzzer' && (
+          <div className="stack center">
+            {r.buzzWinner ? (
+              <div className="big-number pop-in">
+                🏆 {r.buzzWinner.avatar} {r.buzzWinner.name}
+              </div>
+            ) : (
+              <div className="waiting">{t('host.nobodyGotIt')}</div>
+            )}
+            {r.accepted && r.accepted.length > 0 && (
+              <>
+                <div className="muted">{t('host.correctAnswer')}</div>
+                <div className="accepted-list">
+                  {r.accepted.map((a) => (
+                    <span key={a} className="answer-pill correct pop-in">
+                      ✔ {a}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
         {q.type === 'estimate' && r.estimate && <EstimateReveal e={r.estimate} answered={r.answeredCount} />}
         {q.type === 'match' && r.pairs && (
           <div className="stack center">
