@@ -13,13 +13,21 @@ browser, so there are no audio files and no third-party audio licenses.
   a dropped connection, keyboard control (Space / Enter / → = next), fullscreen.
 - **Scored question types**: quiz (2–6 answers, single or multi-select), true/false, type answer
   (case- and accent-insensitive), slider (with tolerance), puzzle (put items in order),
-  pin answer (tap the right spot on a picture).
+  pin answer (tap the right spot on a picture), estimate (closest wins), match pairs, sort into
+  groups, spot the odd one out, audio clip ("what is this sound?") and a **buzzer round** where
+  the first player to buzz answers out loud and the host judges (live games only).
 - **Opinion question types (no points)**: poll, scale, NPS scale (with NPS score), drop pin,
   word cloud, open-ended, brainstorm (collect ideas, then everyone votes).
 - **Slides** between questions, **video** (YouTube or MP4 with start/end) and an
   **image reveal** effect that unblurs while the timer runs.
 - **Team mode** (2–4 teams, auto-balanced), avatars, nickname word filter (EN + DE),
   random fun nicknames, streak bonus, double or no points per question.
+- **Power-ups** (double points, 50/50, time freeze; each once per game), **battle royale** mode
+  (wrong answers knock players out) and **achievement badges** on the podium.
+- **TV / spectator view**: a read-only screen for a projector or a second display.
+- **Question bank**: save questions with tags and reuse them in any quiz.
+- **AI quiz generator**: make a draft quiz from a topic or a pasted text, with Anthropic
+  (Claude) or any OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, ...).
 - **Self-paced challenges**: assign a quiz with a deadline; players use a link or QR code and
   play at their own pace. Results land in reports.
 - **Themes and music**: six colour themes per quiz and three lobby music styles.
@@ -29,7 +37,8 @@ browser, so there are no audio files and no third-party audio licenses.
   Connect provider: Google, Microsoft, Authentik, Keycloak, ...). Optional **email sign-up**
   with confirmation link and password reset once you add an SMTP server, and optional
   **admin approval** of new accounts.
-- **MCP endpoint** so AI agents (Claude, etc.) can create and edit quizzes for you.
+- **MCP endpoint** so AI agents (Claude, etc.) can create and edit quizzes for you, including a
+  `generate_quiz` prompt.
 - **Reports**: every live game and challenge is saved; per-player, per-team and per-question
   views; CSV export (UTF-8, semicolon-separated, opens correctly in Excel EN/DE).
 - **i18n**: English and German, detected from the browser and switchable anywhere.
@@ -101,6 +110,11 @@ Everything here is under **⚙️ Settings** (admins only), stored in the databa
   the confirmation link is clicked. Optionally limited to email domains.
 - **Admin approval** (off by default): new self-registered and SSO-created accounts wait until
   an admin approves them on the Users page. Admins with a confirmed email get notified.
+- **AI quiz generator** (off by default): pick Anthropic (Claude, default model
+  `claude-opus-5-5`) or an OpenAI-compatible endpoint (base URL ending in `/v1`, e.g.
+  `http://ollama:11434/v1`), a model and an API key. The key is stored on the server and never
+  sent to the browser. Each generation is one API request; hosts can run 20 per hour. Drafts
+  always open in the editor for review.
 - **Passkeys** (on by default): users add them under Account. They need HTTPS (or localhost).
 - **Single sign-on**: add any OpenID Connect provider (issuer URL, client ID, client secret).
   Register the redirect URI shown there at your provider. Choose whether a first SSO login
