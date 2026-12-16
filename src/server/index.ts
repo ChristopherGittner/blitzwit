@@ -4,7 +4,7 @@ import { promises as fs, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server, type Socket } from 'socket.io';
-import { randomId, sanitizeQuiz, validateForPlay } from '../shared/quiz.js';
+import { randomId, sanitizeQuestion, sanitizeQuiz, validateForPlay } from '../shared/quiz.js';
 import {
   APP_NAME,
   DEFAULT_OPTIONS,
@@ -285,6 +285,58 @@ const editableQuiz = (req: AuthedRequest, res: Response): Quiz | undefined => {
 };
 
 api.get('/quizzes', wrap((req, res) => res.json(store.listQuizzes(req.user))));
+
+// --- question bank: reusable questions with tags ---
+
+api.get(
+  '/bank',
+  wrap((req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : undefined;
+    const tag = typeof req.query.tag === 'string' ? req.query.tag.slice(0, 40) : undefined;
+    res.json(store.listBank(req.user, { q, tag }));
+  }),
+);
+
+api.post(
+  '/bank',
+  V.body(V.bankAddSchema),
+  wrap((req, res) => {
+    const question = { ...sanitizeQuestion(req.body.question), id: randomId() };
+    res.status(201).json(store.addBankItem(req.user.id, question, req.body.tags ?? []));
+  }),
+);
+
+const bankItemAllowed = (req: AuthedRequest, res: Response): boolean => {
+  const owner = store.bankOwner(String(req.params.id));
+  if (!owner) {
+    res.status(404).json({ error: 'error.notFound' });
+    return false;
+  }
+  if (!canEdit(req.user, owner)) {
+    res.status(403).json({ error: 'error.forbidden' });
+    return false;
+  }
+  return true;
+};
+
+api.patch(
+  '/bank/:id',
+  V.body(V.bankTagsSchema),
+  wrap((req, res) => {
+    if (!bankItemAllowed(req, res)) return;
+    store.setBankTags(String(req.params.id), req.body.tags);
+    res.status(204).end();
+  }),
+);
+
+api.delete(
+  '/bank/:id',
+  wrap((req, res) => {
+    if (!bankItemAllowed(req, res)) return;
+    store.deleteBankItem(String(req.params.id));
+    res.status(204).end();
+  }),
+);
 
 api.get(
   '/quizzes/:id',

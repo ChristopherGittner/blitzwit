@@ -1044,3 +1044,14 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .host.tv .podium-screen > .row,
 .host.tv .kick-hint { display: none !important; }
 .host.tv .player-chip { pointer-events: none; }
+
+/* ---------- question bank ---------- */
+.tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-chip { font: inherit; font-size: 0.9rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 2px solid var(--ink, #1b1d4d); background: #fff; color: var(--ink, #1b1d4d); cursor: pointer; }
+.tag-chip.on { background: #ffd43b; }
+.tag-chip.static { cursor: default; }
+.bank-list { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow: auto; margin: 10px 0; }
+.bank-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.6); }
+.bank-text { flex: 1 1 260px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.type-chip.small { font-size: 0.8rem; padding: 2px 8px; }
+.bank-btn { width: 100%; justify-content: center; }

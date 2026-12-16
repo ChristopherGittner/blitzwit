@@ -4,6 +4,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomId } from '../shared/quiz.js';
 import type {
+  BankItem,
+  Question,
   Soundtrack,
   SoundtrackSlot,
   ApiTokenInfo,
@@ -185,6 +187,16 @@ export class Store {
         email TEXT,
         expires_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS bank (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        text TEXT NOT NULL,
+        tags TEXT NOT NULL DEFAULT '[]',
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS bank_owner ON bank(owner_id);
       CREATE TABLE IF NOT EXISTS soundtracks (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -643,6 +655,50 @@ export class Store {
       .all(user.id, user.role) as { data: string; owner_id: string | null }[];
     return rows.map((r) => ({ ...(JSON.parse(r.data) as Challenge), ownerId: r.owner_id ?? undefined }));
   }
+  // ---------- question bank ----------
+
+  addBankItem(userId: string, question: Question, tags: string[]): BankItem {
+    const item: BankItem = { id: randomId(12), question, tags: cleanTags(tags), createdAt: new Date().toISOString() };
+    this.db
+      .prepare('INSERT INTO bank (id, owner_id, type, text, tags, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(item.id, userId, question.type, question.text, JSON.stringify(item.tags), JSON.stringify(question), item.createdAt);
+    return item;
+  }
+
+  /** Own items (admins: everyone's), newest first, filtered by text and/or tag. */
+  listBank(user: User, filter: { q?: string; tag?: string } = {}): BankItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT b.*, u.display_name AS owner_name FROM bank b LEFT JOIN users u ON u.id = b.owner_id
+         WHERE (b.owner_id = ? OR ? = 'admin') ORDER BY b.created_at DESC LIMIT 1000`,
+      )
+      .all(user.id, user.role) as unknown as BankRow[];
+    const q = filter.q?.trim().toLowerCase();
+    const tag = filter.tag?.trim().toLowerCase();
+    return rows
+      .map((r) => ({
+        id: r.id,
+        question: JSON.parse(r.data) as Question,
+        tags: JSON.parse(r.tags) as string[],
+        createdAt: r.created_at,
+        ownerName: r.owner_id === user.id ? undefined : r.owner_name ?? undefined,
+      }))
+      .filter((i) => !tag || i.tags.includes(tag))
+      .filter((i) => !q || i.question.text.toLowerCase().includes(q) || i.tags.some((t) => t.includes(q)));
+  }
+
+  bankOwner(id: string): string | undefined {
+    return (this.db.prepare('SELECT owner_id FROM bank WHERE id = ?').get(id) as { owner_id: string } | undefined)?.owner_id;
+  }
+
+  setBankTags(id: string, tags: string[]): void {
+    this.db.prepare('UPDATE bank SET tags = ? WHERE id = ?').run(JSON.stringify(cleanTags(tags)), id);
+  }
+
+  deleteBankItem(id: string): void {
+    this.db.prepare('DELETE FROM bank WHERE id = ?').run(id);
+  }
+
   // ---------- soundtracks ----------
 
   addSoundtrack(t: { id: string; name: string; slot: SoundtrackSlot; file: string; size: number }, userId: string): Soundtrack {
@@ -675,6 +731,20 @@ export class Store {
     return row.file;
   }
 
+}
+
+interface BankRow {
+  id: string;
+  owner_id: string;
+  owner_name: string | null;
+  tags: string;
+  data: string;
+  created_at: string;
+}
+
+/** Lowercase, trimmed, unique tags without the # people like to type. */
+export function cleanTags(tags: string[]): string[] {
+  return [...new Set(tags.map((t) => t.replace(/^#/, '').trim().toLowerCase().slice(0, 30)).filter(Boolean))].slice(0, 10);
 }
 
 interface SoundtrackRow {

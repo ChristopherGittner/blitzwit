@@ -248,6 +248,15 @@ export const DEFAULT_OPTIONS: GameOptions = {
   podiumMusic: 'default',
 };
 
+/** A question saved for reuse across quizzes. */
+export interface BankItem {
+  id: string;
+  question: Question;
+  tags: string[];
+  createdAt: string;
+  ownerName?: string;
+}
+
 export type PowerUp = 'double' | 'fifty' | 'freeze';
 export const POWER_UPS: PowerUp[] = ['double', 'fifty', 'freeze'];
 

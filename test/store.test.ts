@@ -141,3 +141,24 @@ test('passwordless users, passkeys and SSO identities', async () => {
   assert.deepEqual(store.getSetting('auth'), { requireApproval: true });
   store.close();
 });
+
+test('question bank: own items, tags, filters', async () => {
+  const store = await mkStore();
+  const admin = store.createUser('admin', 'secret123', 'admin');
+  const ann = store.createUser('ann', 'secret123', 'host');
+  const bob = store.createUser('bob', 'secret123', 'host');
+  const q = sanitizeQuiz({ questions: [{ type: 'quiz', text: 'Capital of France?', choices: [{ text: 'Paris', correct: true }, { text: 'Rome' }] }] }).questions[0];
+  const item = store.addBankItem(ann.id, q, ['#Geo', 'geo', ' Europe ']);
+  assert.deepEqual(item.tags, ['geo', 'europe']);
+  assert.equal(store.listBank(ann).length, 1);
+  assert.equal(store.listBank(bob).length, 0, 'others do not see it');
+  assert.equal(store.listBank(admin).length, 1, 'admins see everything');
+  assert.equal(store.listBank(ann, { tag: 'europe' }).length, 1);
+  assert.equal(store.listBank(ann, { tag: 'asia' }).length, 0);
+  assert.equal(store.listBank(ann, { q: 'france' }).length, 1);
+  assert.equal(store.bankOwner(item.id), ann.id);
+  store.setBankTags(item.id, ['easy']);
+  assert.deepEqual(store.listBank(ann)[0].tags, ['easy']);
+  store.deleteBankItem(item.id);
+  assert.equal(store.listBank(ann).length, 0);
+});

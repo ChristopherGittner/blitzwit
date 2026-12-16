@@ -70,6 +70,9 @@ export function Library() {
           <Logo size={40} />
         </a>
         <div className="row">
+          <a className="btn" href="#/bank">
+            📚 {t('bank.title')}
+          </a>
           <a className="btn" href="#/challenges">
             🏁 {t('challenges.title')}
           </a>

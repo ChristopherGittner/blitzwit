@@ -67,6 +67,9 @@ export const questionSchema = z.object({
   audio: clip.optional(),
 });
 
+export const bankAddSchema = z.object({ question: questionSchema, tags: z.array(s(40)).max(10).optional() });
+export const bankTagsSchema = z.object({ tags: z.array(s(40)).max(10) });
+
 export const quizSchema = z.object({
   title: s(120).optional(),
   description: s(500).optional(),

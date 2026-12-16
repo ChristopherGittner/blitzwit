@@ -13,6 +13,7 @@ import { AuthLanding, RequireUser } from './pages/Login';
 import { Settings } from './pages/Settings';
 import { Account } from './pages/Account';
 import { Users } from './pages/Users';
+import { Bank } from './pages/Bank';
 
 export function useRoute(): string[] {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -75,6 +76,9 @@ export function App() {
       break;
     case 'live':
       page = <RequireUser>{() => <HostLive pin={second} />}</RequireUser>;
+      break;
+    case 'bank':
+      page = <RequireUser>{() => <Bank />}</RequireUser>;
       break;
     case 'tv':
       page = <HostLive pin={second} tv={queryParam('k') ?? ''} />;

@@ -5,6 +5,7 @@ import { api, type EditableQuiz } from '../api';
 import { go } from '../App';
 import { choiceLabel, LangSwitch, Logo, PinImage, Shape, TILE_COLORS, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
+import { BankPicker, SaveToBank } from './Bank';
 
 const TYPE_ICONS: Record<QuestionType, string> = {
   quiz: '❓',
@@ -41,6 +42,7 @@ export function Editor({ id }: { id: string }) {
   const [sel, setSel] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
+  const [bankOpen, setBankOpen] = useState(false);
 
   useEffect(() => {
     api.quiz(id).then(setQuiz).catch((e) => setStatus(e.message));
@@ -169,6 +171,9 @@ export function Editor({ id }: { id: string }) {
               ))}
             </div>
           </div>
+          <button className="btn small bank-btn" onClick={() => setBankOpen(true)}>
+            📚 {t('bank.fromBank')}
+          </button>
           <div className="add-q">
             <span>{t('edit.theme')}</span>
             <div className="theme-swatches">
@@ -225,6 +230,15 @@ export function Editor({ id }: { id: string }) {
           )}
         </main>
       </div>
+      {bankOpen && (
+        <BankPicker
+          onClose={() => setBankOpen(false)}
+          onPick={(q) => {
+            update((z) => ({ ...z, questions: [...z.questions, q] }));
+            setSel(qs.length);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -244,6 +258,7 @@ function QuestionEditor({
 }) {
   const { t } = useI18n();
   const [uploadErr, setUploadErr] = useState('');
+  const [saving, setSaving] = useState(false);
   const set = <K extends keyof Question>(k: K, v: Question[K]) => onChange({ ...q, [k]: v });
 
   const uploadAudio = async (file: File) => {
@@ -312,12 +327,16 @@ function QuestionEditor({
           <button className="btn small" title={t('edit.duplicateQ')} onClick={onDuplicate}>
             <ToolIcon name="copy" />
           </button>
+          <button className="btn small" title={t('bank.save')} onClick={() => setSaving(true)}>
+            <ToolIcon name="bank" />
+          </button>
           <button className="btn small btn-danger" title={t('edit.deleteQ')} onClick={onDelete}>
             <ToolIcon name="trash" />
           </button>
         </div>
       </div>
 
+      {saving && <SaveToBank question={q} onClose={() => setSaving(false)} />}
       <textarea
         className="q-text-input"
         placeholder={t('edit.questionText')}

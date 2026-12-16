@@ -4,6 +4,8 @@ import type {
   ApiTokenInfo,
   AppConfig,
   AuthSettings,
+  BankItem,
+  Question,
   IdentityInfo,
   PasskeyInfo,
   ChallengeFeedback,
@@ -147,6 +149,11 @@ export const api = {
     req<ChallengeFeedback>('POST', `/api/play/challenge/${id}/answer`, { token, index, answer }),
   upload: (file: File) => req<{ url: string }>('POST', '/api/uploads', file, file.type),
   uploadAudio: (file: File) => req<{ url: string }>('POST', '/api/uploads/audio', file, file.type || audioTypeFromName(file.name)),
+  bank: (q?: string, tag?: string) =>
+    req<BankItem[]>('GET', `/api/bank?${new URLSearchParams({ ...(q ? { q } : {}), ...(tag ? { tag } : {}) })}`),
+  addToBank: (question: Question, tags: string[]) => req<BankItem>('POST', '/api/bank', { question, tags }),
+  setBankTags: (id: string, tags: string[]) => req<void>('PATCH', `/api/bank/${encodeURIComponent(id)}`, { tags }),
+  deleteBankItem: (id: string) => req<void>('DELETE', `/api/bank/${encodeURIComponent(id)}`),
   soundtracks: () => req<Soundtrack[]>('GET', '/api/soundtracks'),
   uploadSoundtrack: (file: File, name: string, slot: SoundtrackSlot) =>
     req<Soundtrack>(
