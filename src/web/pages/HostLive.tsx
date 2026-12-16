@@ -24,7 +24,7 @@ import {
 } from '../components';
 import { useI18n } from '../i18n';
 import { go } from '../App';
-import { formatNum } from './Play';
+import { BADGE_ICONS, formatNum } from './Play';
 
 export function HostLive({ pin }: { pin: string }) {
   const { t } = useI18n();
@@ -159,6 +159,11 @@ export function HostLive({ pin }: { pin: string }) {
         {view.phase !== 'lobby' && (
           <span className="pill">
             {view.questionIndex >= 0 && view.phase !== 'podium' ? `${view.questionIndex + 1}/${view.questionCount} · ` : ''}PIN {view.pin}
+          </span>
+        )}
+        {view.alive !== undefined && view.phase !== 'lobby' && (
+          <span className="pill alive-pill">
+            🛡️ {view.alive} {t('host.alive')}
           </span>
         )}
         <div className="row">
@@ -743,6 +748,12 @@ function RevealScreen({ view, onNext }: { view: HostView; onNext: () => void }) 
           </div>
         )}
       </div>
+      {r.knockedOut && r.knockedOut.length > 0 && (
+        <div className="knockout-banner pop-in">
+          💥 {t('host.knockedOut', { n: r.knockedOut.length })}: {r.knockedOut.slice(0, 12).join(', ')}
+          {r.knockedOut.length > 12 ? ' …' : ''}
+        </div>
+      )}
       {showBoard && <ChoicesBoard q={q} reveal={r} />}
       <button className="btn btn-primary btn-big next-btn" onClick={onNext}>
         {nextLabel}
@@ -883,6 +894,15 @@ function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
           );
         })}
       </div>
+      {stage >= 3 && view.badges && view.badges.length > 0 && (
+        <div className="badge-list pop-in">
+          {view.badges.map((b) => (
+            <span key={b.badge} className="badge-chip">
+              {BADGE_ICONS[b.badge]} <b>{t(`badge.${b.badge}`)}</b> {b.avatar} {b.name}
+            </span>
+          ))}
+        </div>
+      )}
       {stage >= 3 && (
         <div className="runner-ups pop-in">
           {(teamMode ? view.leaderboard.slice(0, 5) : view.leaderboard.slice(3)).map((e) => (

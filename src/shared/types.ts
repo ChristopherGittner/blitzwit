@@ -220,6 +220,10 @@ export interface GameOptions {
   wordFilter: boolean;
   /** Team mode: players play in 2-4 teams, team score = average of members. */
   teamMode: boolean;
+  /** Each player may use double points, 50/50 and time freeze once per game. */
+  powerUps: boolean;
+  /** Wrong or missing answers knock players out until one is left. */
+  battleRoyale: boolean;
   teamCount: number;
   /** Lobby music: a built-in style or `custom:<soundtrack id>`. */
   music: MusicId | `custom:${string}`;
@@ -236,11 +240,23 @@ export const DEFAULT_OPTIONS: GameOptions = {
   nicknameGenerator: false,
   wordFilter: true,
   teamMode: false,
+  powerUps: false,
+  battleRoyale: false,
   teamCount: 2,
   music: 'bouncy',
   questionMusic: 'default',
   podiumMusic: 'default',
 };
+
+export type PowerUp = 'double' | 'fifty' | 'freeze';
+export const POWER_UPS: PowerUp[] = ['double', 'fifty', 'freeze'];
+
+export type BadgeId = 'speedster' | 'onfire' | 'sharpshooter' | 'climber' | 'survivor';
+export interface Badge {
+  badge: BadgeId;
+  name: string;
+  avatar: string;
+}
 
 export const AVATARS = ['🦊', '🐼', '🦉', '🐙', '🦄', '🐸', '🐧', '🦁', '🐨', '🦖', '🐝', '🐳', '🦩', '🐢', '🦔', '🐯'];
 export const TEAM_COUNT_MAX = 4;
@@ -337,6 +353,8 @@ export interface RevealData {
   groupSolution?: { name: string; items: string[] }[];
   /** match / groups: players who got everything right. */
   allCorrectCount?: number;
+  /** battle royale: players knocked out by this question. */
+  knockedOut?: string[];
   /** buzzer: who got it. */
   buzzWinner?: { name: string; avatar: string };
   /** brainstorm */
@@ -378,6 +396,10 @@ export interface HostView {
   paused?: boolean;
   /** buzzer: the answer key. Only on the host's own screen (never on the TV view). */
   answerKey?: string[];
+  /** battle royale: players still in the game. */
+  alive?: number;
+  /** podium: achievement badges. */
+  badges?: Badge[];
 }
 
 export interface PlayerView {
@@ -402,6 +424,14 @@ export interface PlayerView {
   showText: boolean;
   /** Name of the player directly ahead (for "x points behind ..."). */
   ahead?: { name: string; gap: number };
+  /** Power-ups still available, and what is active for the current question. */
+  powerUps?: Record<PowerUp, boolean>;
+  active?: { double?: boolean; freeze?: boolean; hidden?: number[] };
+  /** battle royale: knocked out (watching only). */
+  out?: boolean;
+  alive?: number;
+  /** podium: badges this player earned. */
+  badges?: BadgeId[];
   /** buzzer: open = may buzz, you = your turn to answer, other = someone else answers, out = wrong already. */
   buzz?: { state: 'open' | 'you' | 'other' | 'out'; name?: string };
   paused?: boolean;

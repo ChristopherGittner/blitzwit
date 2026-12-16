@@ -654,6 +654,8 @@ function cleanOptions(raw: unknown): GameOptions {
     nicknameGenerator: bool('nicknameGenerator'),
     wordFilter: bool('wordFilter'),
     teamMode: bool('teamMode'),
+    powerUps: bool('powerUps'),
+    battleRoyale: bool('battleRoyale'),
     teamCount: Number.isInteger(teamCount) ? Math.min(Math.max(teamCount, 2), TEAM_COUNT_MAX) : DEFAULT_OPTIONS.teamCount,
     music: MUSIC.includes(o.music as MusicId) ? (o.music as MusicId) : soundtrackRef(o.music, 'lobby') ?? DEFAULT_OPTIONS.music,
     questionMusic: soundtrackRef(o.questionMusic, 'question') ?? 'default',
@@ -826,6 +828,15 @@ io.on('connection', (socket: Socket) => {
     const p = V.parsePayload(V.socketSchemas.playerAnswer, payload);
     if (!p) return reply({ ok: false, error: 'error.badAnswer' });
     reply(game.answer(data.playerId, p.questionIndex, p.answer));
+  });
+
+  socket.on('player:power', (payload: unknown, ack: unknown) => {
+    const reply = safeAck(ack);
+    const game = data.pin ? games.get(data.pin) : undefined;
+    if (!game || !data.playerId) return reply({ ok: false, error: 'error.notInGame' });
+    const p = V.parsePayload(V.socketSchemas.playerPower, payload);
+    if (!p) return reply({ ok: false, error: 'error.badRequest' });
+    reply(game.usePower(data.playerId, p.kind));
   });
 
   socket.on('player:buzz', (payload: unknown, ack: unknown) => {

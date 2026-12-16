@@ -253,6 +253,8 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
     nicknameGenerator: 'host.nicknameGenerator',
     wordFilter: 'host.wordFilter',
     teamMode: 'host.teamMode',
+    powerUps: 'host.powerUps',
+    battleRoyale: 'host.battleRoyale',
   } as const;
   const toggle = (k: keyof typeof BOOL_KEYS) => (
     <label className="switch-row" key={k}>

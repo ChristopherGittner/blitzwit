@@ -6,7 +6,10 @@ import {
   isScored,
   TEAM_COUNT_MAX,
   type Answer,
+  type Badge,
+  type BadgeId,
   type GameOptions,
+  type PowerUp,
   type HostView,
   type Idea,
   type LeaderEntry,
@@ -54,6 +57,13 @@ interface Player {
   prevRank?: number;
   answers: (AnswerRecord | undefined)[];
   lastResult?: PlayerResult;
+  /** Power-ups not used yet, and what is active for the current question. */
+  powers: Record<PowerUp, boolean>;
+  active: { double?: boolean; freezeAt?: number; hidden?: number[] };
+  /** battle royale: index of the question that knocked this player out. */
+  out?: number;
+  maxStreak: number;
+  bestClimb: number;
 }
 
 interface BrainstormIdea extends Idea {
@@ -144,6 +154,10 @@ export class Game {
       streak: 0,
       connected: true,
       answers: [],
+      powers: { double: true, fifty: true, freeze: true },
+      active: {},
+      maxStreak: 0,
+      bestClimb: 0,
     };
     this.players.set(p.id, p);
     this.broadcast();
@@ -230,7 +244,8 @@ export class Game {
         this.endVote();
         break;
       case 'reveal':
-        if (q.type === 'brainstorm' && !this.voted && this.ideas.length >= 2) this.startVote();
+        if (this.options.battleRoyale && isScored(q.type) && this.alive().length <= 1) this.finish();
+        else if (q.type === 'brainstorm' && !this.voted && this.ideas.length >= 2) this.startVote();
         else if (!isScored(q.type)) this.advance();
         else if (this.qIndex >= this.questions.length - 1) this.finish();
         else this.setPhase('scoreboard');
@@ -263,7 +278,10 @@ export class Game {
     this.votes.clear();
     this.voted = false;
     this.buzzedBy = undefined;
-    for (const p of this.players.values()) p.lastResult = undefined;
+    for (const p of this.players.values()) {
+      p.lastResult = undefined;
+      p.active = {};
+    }
     if (this.questions[i].type === 'slide') {
       // Slides have no answers and no timer: show them straight away.
       this.clearTimer();
@@ -293,14 +311,44 @@ export class Game {
     const q = this.questions[this.qIndex];
     if (q.type === 'slide') return { ok: false, error: 'error.badAnswer' };
     if (p.answers[this.qIndex]) return { ok: false, error: 'error.alreadyAnswered' };
+    if (p.out !== undefined) return { ok: false, error: 'error.knockedOut' };
     if (!validAnswerShape(q, raw)) return { ok: false, error: 'error.badAnswer' };
     const shuffle = this.shuffles[this.qIndex];
     const normalized = this.cleanAnswer(this.toOriginal(raw, shuffle));
-    const elapsedMs = Math.min(Date.now() - this.questionStart, q.timeLimit * 1000);
+    // Time freeze: the scoring clock stopped when the power-up was used.
+    const elapsedMs = Math.min(Date.now() - this.questionStart, q.timeLimit * 1000, p.active.freezeAt ?? Infinity);
     const ev = evaluate(q, normalized, usesShuffle(q) ? shuffle : undefined);
     p.answers[this.qIndex] = { answer: normalized, elapsedMs, ev, points: 0 };
     if (this.allAnswered()) this.endQuestion();
     else this.broadcast();
+    return { ok: true };
+  }
+
+  // ---------- power-ups ----------
+
+  /** Types where 50/50 makes sense: one correct tile among at least three. */
+  private fiftyFits(q: Question): boolean {
+    return ['quiz', 'oddone', 'audio'].includes(q.type) && q.choices.length >= 3 && q.choices.filter((c) => c.correct).length === 1;
+  }
+
+  usePower(playerId: string, kind: PowerUp): { ok: boolean; error?: string } {
+    this.touch();
+    const p = this.players.get(playerId);
+    const q = this.questions[this.qIndex];
+    if (!p) return { ok: false, error: 'error.notInGame' };
+    if (!this.options.powerUps || !p.powers[kind]) return { ok: false, error: 'error.noPower' };
+    if (this.phase !== 'question' || !q || !isScored(q.type) || q.type === 'buzzer' || p.answers[this.qIndex] || p.out !== undefined)
+      return { ok: false, error: 'error.tooLate' };
+    if (kind === 'fifty') {
+      if (!this.fiftyFits(q)) return { ok: false, error: 'error.noFifty' };
+      const shuffleMap = this.shuffles[this.qIndex];
+      const wrong = shuffleMap.map((orig, disp) => (q.choices[orig].correct ? -1 : disp)).filter((d) => d >= 0);
+      p.active.hidden = shuffle(wrong).slice(0, Math.floor(q.choices.length / 2));
+    }
+    if (kind === 'double') p.active.double = true;
+    if (kind === 'freeze') p.active.freezeAt = Math.max(Date.now() - this.questionStart, 0);
+    p.powers[kind] = false;
+    this.broadcast();
     return { ok: true };
   }
 
@@ -371,7 +419,12 @@ export class Game {
   }
 
   private activePlayers(): Player[] {
-    return [...this.players.values()].filter((p) => p.connected);
+    return [...this.players.values()].filter((p) => p.connected && p.out === undefined);
+  }
+
+  /** battle royale: players still in the game. */
+  private alive(): Player[] {
+    return [...this.players.values()].filter((p) => p.out === undefined);
   }
 
   private allAnswered(): boolean {
@@ -393,9 +446,11 @@ export class Game {
         p.lastResult = { correct: false, points: 0, streak: p.streak, neutral: true, answered: !!rec };
         continue;
       }
+      if (p.out !== undefined) continue;
       if (rec?.ev.correct) {
         p.streak += 1;
-        rec.points = pointsFor(q, rec.ev, rec.elapsedMs, p.streak, this.options.streakBonus);
+        p.maxStreak = Math.max(p.maxStreak, p.streak);
+        rec.points = pointsFor(q, rec.ev, rec.elapsedMs, p.streak, this.options.streakBonus) * (p.active.double ? 2 : 1);
         p.score += rec.points;
       } else {
         p.streak = 0;
@@ -408,9 +463,32 @@ export class Game {
         answered: !!rec,
       };
     }
+    const knockedOut = scored ? this.knockOut(q) : [];
+    if (scored) {
+      const ranksAfter = this.rankMap();
+      for (const p of this.players.values()) {
+        const before = ranksBefore.get(p.id);
+        const after = ranksAfter.get(p.id);
+        if (before && after && this.qIndex > 0) p.bestClimb = Math.max(p.bestClimb, before - after);
+      }
+    }
     if (q.type === 'brainstorm') this.collectIdeas();
     this.reveal = this.buildReveal(q);
+    if (knockedOut.length) this.reveal.knockedOut = knockedOut.map((p) => p.name);
     this.setPhase('reveal');
+  }
+
+  /** battle royale: everyone still in who missed is out, unless that would knock out everybody. */
+  private knockOut(q: Question): Player[] {
+    if (!this.options.battleRoyale || q.type === 'buzzer') return [];
+    const alive = this.alive();
+    const missed = alive.filter((p) => !p.answers[this.qIndex]?.ev.correct);
+    if (missed.length === 0 || missed.length === alive.length) return [];
+    for (const p of missed) {
+      p.out = this.qIndex;
+      if (p.lastResult) p.lastResult = { ...p.lastResult };
+    }
+    return missed;
   }
 
   // ---------- brainstorm ----------
@@ -476,8 +554,37 @@ export class Game {
     this.setPhase('reveal');
   }
 
+  private badges?: Badge[];
+
+  /** Achievement badges for the podium: one winner per badge, only when it was earned. */
+  private computeBadges(): Badge[] {
+    const ps = [...this.players.values()];
+    const scoredQs = this.questions.map((q, i) => (isScored(q.type) ? i : -1)).filter((i) => i >= 0 && i <= this.qIndex);
+    const best = (badge: BadgeId, value: (p: Player) => number, min: number, lowerIsBetter = false): Badge | undefined => {
+      const ranked = ps
+        .map((p) => ({ p, v: value(p) }))
+        .filter((x) => Number.isFinite(x.v) && (lowerIsBetter ? x.v <= min : x.v >= min))
+        .sort((a, b) => (lowerIsBetter ? a.v - b.v : b.v - a.v) || b.p.score - a.p.score);
+      const w = ranked[0]?.p;
+      return w && { badge, name: w.name, avatar: w.avatar };
+    };
+    const correctTimes = (p: Player) => scoredQs.map((i) => p.answers[i]).filter((r) => r?.ev.correct).map((r) => r!.elapsedMs);
+    const out = [
+      best('speedster', (p) => {
+        const t = correctTimes(p);
+        return t.length ? t.reduce((a, b) => a + b, 0) / t.length : Infinity;
+      }, Infinity, true),
+      best('onfire', (p) => p.maxStreak, 3),
+      best('sharpshooter', (p) => (scoredQs.length >= 3 ? correctTimes(p).length / scoredQs.length : 0), 0.8),
+      best('climber', (p) => p.bestClimb, 2),
+      this.options.battleRoyale ? best('survivor', (p) => (p.out === undefined ? 1 : 0), 1) : undefined,
+    ];
+    return out.filter((b): b is Badge => !!b);
+  }
+
   private finish(): void {
     this.clearTimer();
+    this.badges ??= this.computeBadges();
     this.setPhase('podium');
     if (!this.reportId) {
       const report = this.buildReport();
@@ -513,16 +620,21 @@ export class Game {
   // ---------- views ----------
 
   private sorted(): Player[] {
-    return [...this.players.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    // battle royale: survivors first, then whoever lasted longest; points break ties.
+    const lasted = (p: Player) => (this.options.battleRoyale ? (p.out ?? Number.MAX_SAFE_INTEGER) : 0);
+    return [...this.players.values()].sort((a, b) => lasted(b) - lasted(a) || b.score - a.score || a.name.localeCompare(b.name));
   }
 
   private rankMap(): Map<string, number> {
     const m = new Map<string, number>();
     let rank = 0;
     let lastScore = Number.NaN;
+    let lastOut: number | undefined = -1;
     this.sorted().forEach((p, i) => {
-      if (p.score !== lastScore) rank = i + 1;
+      const out = this.options.battleRoyale ? p.out : undefined;
+      if (p.score !== lastScore || out !== lastOut) rank = i + 1;
       lastScore = p.score;
+      lastOut = out;
       m.set(p.id, rank);
     });
     return m;
@@ -723,6 +835,8 @@ export class Game {
       options: this.options,
       reportId: this.reportId,
       buzz: buzzer && buzzing ? { playerId: buzzing.id, name: buzzing.name, avatar: buzzing.avatar } : undefined,
+      alive: this.options.battleRoyale ? this.alive().length : undefined,
+      badges: this.phase === 'podium' ? this.badges : undefined,
       paused: !!this.buzzedBy,
       answerKey: buzzer && this.phase === 'question' ? q.accepted : undefined,
     };
@@ -764,6 +878,11 @@ export class Game {
       voted: this.phase === 'vote' ? this.votes.has(p.id) : undefined,
       buzz: this.buzzView(p),
       paused: !!this.buzzedBy,
+      powerUps: this.options.powerUps ? { ...p.powers } : undefined,
+      active: this.options.powerUps ? { double: p.active.double, freeze: p.active.freezeAt !== undefined, hidden: p.active.hidden } : undefined,
+      out: this.options.battleRoyale ? p.out !== undefined : undefined,
+      alive: this.options.battleRoyale ? this.alive().length : undefined,
+      badges: this.phase === 'podium' ? this.badges?.filter((b) => b.name === p.name).map((b) => b.badge) : undefined,
     };
   }
 

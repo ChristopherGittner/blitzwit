@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import { AVATARS, type Answer, type PlayerView, type PublicQuestion, type ThemeId } from '../../shared/types';
+import { AVATARS, isScored, POWER_UPS, type Answer, type BadgeId, type PlayerView, type PowerUp, type PublicQuestion, type ThemeId } from '../../shared/types';
 import { connect, emitAck } from '../api';
 import { audio } from '../audio';
 import {
@@ -256,22 +256,28 @@ function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
           </div>
         );
       }
+      if (view.out) return <KnockedOut />;
       if (view.question?.type === 'buzzer' && view.buzz) {
         return <BuzzerPad view={view} onBuzz={() => emitAck(socket, 'player:buzz', { questionIndex: view.questionIndex })} />;
       }
       if (view.answered) return <LockedIn />;
       return (
-        <AnswerForm
-          key={view.questionIndex}
-          q={view.question!}
-          showText={view.showText}
-          onSubmit={(answer) => emitAck(socket, 'player:answer', { questionIndex: view.questionIndex, answer })}
-        />
+        <>
+          {view.powerUps && <PowerBar view={view} onUse={(kind) => emitAck(socket, 'player:power', { kind })} />}
+          <AnswerForm
+            key={view.questionIndex}
+            q={view.question!}
+            showText={view.showText}
+            hidden={view.active?.hidden}
+            onSubmit={(answer) => emitAck(socket, 'player:answer', { questionIndex: view.questionIndex, answer })}
+          />
+        </>
       );
     case 'vote':
       if (view.voted || !view.voteIdeas?.length) return <LockedIn text={view.voted ? 'play.voted' : 'play.lookAtScreen'} />;
       return <VoteForm ideas={view.voteIdeas} onVote={(ids) => emitAck(socket, 'player:vote', { ids })} />;
     case 'reveal':
+      if (view.out && !view.result) return <KnockedOut />;
       return <RevealCard view={view} />;
     case 'scoreboard':
       return (
@@ -294,10 +300,67 @@ function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
             {view.score.toLocaleString()} {t('common.points')}
           </h2>
           {view.teamRank && <p>{t('play.teamPlace', { rank: view.teamRank })}</p>}
+          {view.badges && view.badges.length > 0 && (
+            <div className="badge-list">
+              {view.badges.map((b) => (
+                <span key={b} className="badge-chip bounce">
+                  {BADGE_ICONS[b]} {t(`badge.${b}`)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       );
   }
 }
+
+function KnockedOut() {
+  const { t } = useI18n();
+  return (
+    <div className="stack center pop-in">
+      <div className="locked-in">💥</div>
+      <h2>{t('play.knockedOut')}</h2>
+      <p>{t('play.lookAtScreen')}</p>
+    </div>
+  );
+}
+
+function PowerBar({ view, onUse }: { view: PlayerView; onUse: (kind: PowerUp) => Promise<unknown> }) {
+  const { t } = useI18n();
+  const [err, setErr] = useState('');
+  const q = view.question;
+  if (!q || !isScored(q.type) || q.type === 'buzzer') return null;
+  const fiftyOk = ['quiz', 'oddone', 'audio'].includes(q.type) && q.choices.length >= 3 && q.correctCount === 1;
+  const active = view.active ?? {};
+  return (
+    <div className="power-bar">
+      {POWER_UPS.map((k) => {
+        const on = k === 'double' ? active.double : k === 'freeze' ? active.freeze : !!active.hidden;
+        const disabled = !view.powerUps![k] || (k === 'fifty' && !fiftyOk);
+        return (
+          <button
+            key={k}
+            className={`power ${on ? 'on' : ''}`}
+            disabled={disabled && !on}
+            title={t(`power.${k}Hint`)}
+            onClick={async () => {
+              if (on) return;
+              audio.sfx('click');
+              const res = (await onUse(k)) as { ok: boolean; error?: string };
+              setErr(res.ok ? '' : (res.error ?? ''));
+            }}
+          >
+            {POWER_ICONS[k]} <span>{t(`power.${k}`)}</span>
+          </button>
+        );
+      })}
+      {err && <span className="error small">{t(err)}</span>}
+    </div>
+  );
+}
+
+const POWER_ICONS: Record<PowerUp, string> = { double: '✖2', fifty: '½', freeze: '❄️' };
+export const BADGE_ICONS: Record<BadgeId, string> = { speedster: '⚡', onfire: '🔥', sharpshooter: '🎯', climber: '🚀', survivor: '🛡️' };
 
 function LockedIn({ text = 'play.answered' }: { text?: string }) {
   const { t } = useI18n();
@@ -325,7 +388,13 @@ function RevealCard({ view }: { view: PlayerView }) {
           🔥 {t('play.streak')}: {r.streak}
         </div>
       )}
-      {!r.neutral && <div className="points-gain">+{r.points.toLocaleString()}</div>}
+      {!r.neutral && (
+        <div className="points-gain">
+          +{r.points.toLocaleString()}
+          {view.active?.double && r.correct ? ' ✖2' : ''}
+        </div>
+      )}
+      {view.out && <p className="knocked">💥 {t('play.knockedOut')}</p>}
       <p>{t('play.place', { rank: view.rank })}</p>
     </div>
   );
@@ -364,10 +433,13 @@ function VoteForm({ ideas, onVote }: { ideas: { id: number; text: string }[]; on
 export function AnswerForm({
   q,
   showText,
+  hidden,
   onSubmit,
 }: {
   q: PublicQuestion;
   showText: boolean;
+  /** 50/50: tiles to hide (display indices). */
+  hidden?: number[];
   onSubmit: (a: Answer) => Promise<unknown> | void;
 }) {
   const { t } = useI18n();
@@ -383,7 +455,7 @@ export function AnswerForm({
       {(showText || pinTypes) && <h2 className="q-text-small">{q.text}</h2>}
       {error && <p className="error">{t(error)}</p>}
       {(q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll' || q.type === 'oddone' || q.type === 'audio') && (
-        <ChoiceTiles q={q} showText={showText} onSubmit={(indices) => send({ kind: 'choice', indices })} />
+        <ChoiceTiles q={q} showText={showText} hidden={hidden} onSubmit={(indices) => send({ kind: 'choice', indices })} />
       )}
       {q.type === 'typeanswer' && <TextAnswer max={60} onSubmit={(value) => send({ kind: 'text', value })} />}
       {q.type === 'wordcloud' && <TextAnswer max={40} onSubmit={(value) => send({ kind: 'text', value })} />}
@@ -410,7 +482,7 @@ export function AnswerForm({
   );
 }
 
-function ChoiceTiles({ q, showText, onSubmit }: { q: PublicQuestion; showText: boolean; onSubmit: (i: number[]) => void }) {
+function ChoiceTiles({ q, showText, hidden, onSubmit }: { q: PublicQuestion; showText: boolean; hidden?: number[]; onSubmit: (i: number[]) => void }) {
   const { t } = useI18n();
   const multi = (q.type === 'quiz' || q.type === 'audio') && q.correctCount > 1;
   const [picked, setPicked] = useState<number[]>([]);
@@ -421,7 +493,8 @@ function ChoiceTiles({ q, showText, onSubmit }: { q: PublicQuestion; showText: b
         {q.choices.map((c, i) => (
           <button
             key={i}
-            className={`tile ${picked.includes(i) ? 'picked' : ''}`}
+            className={`tile ${picked.includes(i) ? 'picked' : ''} ${hidden?.includes(i) ? 'gone' : ''}`}
+            disabled={hidden?.includes(i)}
             style={{ background: TILE_COLORS[i], animationDelay: `${i * 60}ms` }}
             onClick={() => {
               if (!multi) return onSubmit([i]);

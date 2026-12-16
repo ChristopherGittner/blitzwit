@@ -166,6 +166,8 @@ export const gameOptions = z
     nicknameGenerator: z.boolean(),
     wordFilter: z.boolean(),
     teamMode: z.boolean(),
+    powerUps: z.boolean(),
+    battleRoyale: z.boolean(),
     teamCount: z.number().int(),
     music: z.union([z.enum(MUSIC as [string, ...string[]]), musicRef]),
     questionMusic: z.union([z.literal('default'), musicRef]),
@@ -205,6 +207,7 @@ export const socketSchemas = {
     answer: answerSchema,
   }),
   playerVote: z.object({ ids: z.array(s(64)).max(10) }),
+  playerPower: z.object({ kind: z.enum(['double', 'fifty', 'freeze']) }),
   playerBuzz: z.object({ questionIndex: z.number().int().min(0).max(MAX_QUESTIONS) }),
   hostJudge: z.object({ correct: z.boolean() }),
 };
