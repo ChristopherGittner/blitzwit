@@ -394,7 +394,7 @@ class AudioEngine {
     this.file = undefined;
   }
 
-  private playFile(url: string) {
+  private playFile(url: string, delay: number) {
     if (!this.ctx || !this.musicBus) return;
     const el = new Audio();
     el.loop = true;
@@ -402,13 +402,20 @@ class AudioEngine {
     el.src = url;
     const node = this.ctx.createMediaElementSource(el);
     node.connect(this.musicBus);
-    this.file = { el, node, url };
-    el.play().catch(() => {
-      /* autoplay blocked or file broken: stay silent */
-    });
+    const file = { el, node, url };
+    this.file = file;
+    const start = () => {
+      if (this.file !== file) return;
+      el.play().catch(() => {
+        /* autoplay blocked or file broken: stay silent */
+      });
+    };
+    if (delay > 0) window.setTimeout(start, delay * 1000);
+    else start();
   }
 
-  play(track: Track | null): void {
+  /** Switch music. `delay` (seconds) leaves room for a jingle before the new track starts. */
+  play(track: Track | null, delay = 0): void {
     if (track === this.current) return;
     this.current = track ?? undefined;
     if (this.schedTimer) window.clearInterval(this.schedTimer);
@@ -416,9 +423,9 @@ class AudioEngine {
     this.stopFile();
     if (!track || !this.ctx) return;
     const url = this.custom[track];
-    if (url) return this.playFile(url);
+    if (url) return this.playFile(url, delay);
     this.step = 0;
-    this.nextTime = this.ctx.currentTime + 0.1;
+    this.nextTime = this.ctx.currentTime + 0.1 + delay;
     this.schedTimer = window.setInterval(() => this.scheduler(), 25);
   }
 

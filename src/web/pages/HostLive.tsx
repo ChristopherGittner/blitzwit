@@ -86,7 +86,10 @@ export function HostLive({ pin }: { pin: string }) {
       scoreboard: 'lobby',
       podium: null,
     };
-    audio.play(track[view.phase]);
+    // The "start" jingle is a short fanfare of its own: let it finish before the question music,
+    // so the two don't blur into each other.
+    const jingle = !!p && p.phase !== view.phase && (view.phase === 'question' || view.phase === 'vote') && track[view.phase] !== null;
+    audio.play(track[view.phase], jingle ? 0.6 : 0);
     if (p && p.phase !== view.phase) {
       if (view.phase === 'getready') audio.sfx('whoosh');
       if (view.phase === 'question') audio.sfx(slide ? 'whoosh' : 'start');
