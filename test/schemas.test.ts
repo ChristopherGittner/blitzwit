@@ -15,7 +15,7 @@ test('quiz schema accepts real quizzes and exports, rejects junk', () => {
   bad(V.quizSchema, { title: 'x'.repeat(121) });
   bad(V.quizSchema, { questions: [{ type: 'nope' }] });
   bad(V.quizSchema, { questions: Array(201).fill({ type: 'quiz' }) });
-  bad(V.quizSchema, { questions: [{ type: 'quiz', choices: Array(7).fill({ text: 'a' }) }] });
+  bad(V.quizSchema, { questions: [{ type: 'quiz', choices: Array(9).fill({ text: 'a' }) }] });
   bad(V.quizSchema, { questions: [{ type: 'quiz', timeLimit: 'soon' }] });
   bad(V.quizSchema, { questions: [{ type: 'quiz', timeLimit: Infinity }] });
   bad(V.quizSchema, { title: { $gt: '' } });

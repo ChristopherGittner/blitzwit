@@ -7,7 +7,7 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
-import { MAX_CHOICES, MAX_QUESTIONS } from '../shared/quiz.js';
+import { MAX_ITEMS, MAX_QUESTIONS } from '../shared/quiz.js';
 import { MUSIC, QUESTION_TYPES, SOUNDTRACK_SLOTS, THEMES } from '../shared/types.js';
 
 const musicRef = z.string().regex(/^custom:[A-Za-z0-9_-]{8,40}$/);
@@ -35,7 +35,14 @@ export const mediaUrl = z
 
 // ---------- quizzes ----------
 
-const choice = z.object({ text: s(120).optional(), correct: z.boolean().optional(), image: mediaUrl.optional() });
+const choice = z.object({
+  text: s(120).optional(),
+  correct: z.boolean().optional(),
+  image: mediaUrl.optional(),
+  match: s(120).optional(),
+  group: finite.optional(),
+});
+const clip = z.object({ url: mediaUrl, start: finite.optional(), end: finite.optional() });
 
 export const questionSchema = z.object({
   id: s(40).optional(),
@@ -49,12 +56,15 @@ export const questionSchema = z.object({
     .optional(),
   timeLimit: finite.optional(),
   points: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
-  choices: z.array(choice).max(MAX_CHOICES).optional(),
+  choices: z.array(choice).max(MAX_ITEMS).optional(),
   accepted: z.array(s(60)).max(10).optional(),
   slider: z.object({ min: finite, max: finite, step: finite, answer: finite, tolerance: finite }).partial().optional(),
   scale: z.object({ steps: finite, minLabel: s(40), maxLabel: s(40) }).partial().optional(),
   pinArea: z.object({ x: finite, y: finite, r: finite, aspect: finite }).partial().optional(),
   maxIdeas: finite.optional(),
+  estimate: z.object({ answer: finite, margin: finite, unit: s(20) }).partial().optional(),
+  groups: z.array(s(40)).max(3).optional(),
+  audio: clip.optional(),
 });
 
 export const quizSchema = z.object({
@@ -172,12 +182,14 @@ export const soundtrackMetaSchema = z.object({
 
 /** The exact shape depends on the question type; the game checks that with validAnswerShape. */
 export const answerSchema = z.union([
-  z.object({ kind: z.literal('choice'), indices: z.array(z.number().int()).max(MAX_CHOICES) }),
+  z.object({ kind: z.literal('choice'), indices: z.array(z.number().int()).max(MAX_ITEMS) }),
   z.object({ kind: z.literal('text'), value: s(300) }),
   z.object({ kind: z.literal('number'), value: finite }),
-  z.object({ kind: z.literal('order'), order: z.array(z.number().int()).max(MAX_CHOICES) }),
+  z.object({ kind: z.literal('order'), order: z.array(z.number().int()).max(MAX_ITEMS) }),
   z.object({ kind: z.literal('point'), x: finite, y: finite }),
   z.object({ kind: z.literal('ideas'), values: z.array(s(80)).max(3) }),
+  z.object({ kind: z.literal('pairs'), pairs: z.array(z.number().int()).max(MAX_ITEMS) }),
+  z.object({ kind: z.literal('groups'), groups: z.array(z.number().int()).max(MAX_ITEMS) }),
 ]);
 // Slides are "answered" with null in self-paced challenges.
 export const challengeAnswerSchema = z.object({ token: s(100), index: z.number().int().min(0).max(MAX_QUESTIONS), answer: answerSchema.nullable() });

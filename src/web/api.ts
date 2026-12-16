@@ -146,6 +146,7 @@ export const api = {
   challengeAnswer: (id: string, token: string, index: number, answer: Answer | null) =>
     req<ChallengeFeedback>('POST', `/api/play/challenge/${id}/answer`, { token, index, answer }),
   upload: (file: File) => req<{ url: string }>('POST', '/api/uploads', file, file.type),
+  uploadAudio: (file: File) => req<{ url: string }>('POST', '/api/uploads/audio', file, file.type || audioTypeFromName(file.name)),
   soundtracks: () => req<Soundtrack[]>('GET', '/api/soundtracks'),
   uploadSoundtrack: (file: File, name: string, slot: SoundtrackSlot) =>
     req<Soundtrack>(

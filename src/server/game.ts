@@ -1,5 +1,5 @@
 import { describeAnswer, evaluate, normalizeText, pointsFor, type Evaluation } from '../shared/scoring.js';
-import { playableQuestion, randomId } from '../shared/quiz.js';
+import { makeShuffle, playableQuestion, randomId, toPublicQuestion, usesShuffle } from '../shared/quiz.js';
 import { cloudWords, containsRude, maskRude } from '../shared/text.js';
 import {
   AVATARS,
@@ -103,12 +103,7 @@ export class Game {
   ) {
     this.options = { ...options, teamCount: Math.min(Math.max(options.teamCount, 2), TEAM_COUNT_MAX) };
     this.questions = quiz.questions.map(playableQuestion);
-    this.shuffles = this.questions.map((q) => {
-      const ids = q.choices.map((_, i) => i);
-      if (q.type === 'order') return shuffleNotIdentity(ids);
-      if (q.type === 'quiz' && options.shuffleAnswers) return shuffle(ids);
-      return ids;
-    });
+    this.shuffles = this.questions.map((q) => makeShuffle(q, options.shuffleAnswers, shuffle, shuffleNotIdentity));
   }
 
   // ---------- players ----------
@@ -298,7 +293,7 @@ export class Game {
     const shuffle = this.shuffles[this.qIndex];
     const normalized = this.cleanAnswer(this.toOriginal(raw, shuffle));
     const elapsedMs = Math.min(Date.now() - this.questionStart, q.timeLimit * 1000);
-    const ev = evaluate(q, normalized, q.type === 'order' ? shuffle : undefined);
+    const ev = evaluate(q, normalized, usesShuffle(q) ? shuffle : undefined);
     p.answers[this.qIndex] = { answer: normalized, elapsedMs, ev, points: 0 };
     if (this.allAnswered()) this.endQuestion();
     else this.broadcast();
@@ -511,23 +506,7 @@ export class Game {
   private publicQuestion(): PublicQuestion | undefined {
     const q = this.questions[this.qIndex];
     if (!q) return undefined;
-    const shuffle = this.shuffles[this.qIndex];
-    return {
-      type: q.type,
-      text: q.text,
-      body: q.body,
-      image: q.image,
-      imageEffect: q.imageEffect,
-      video: q.video,
-      timeLimit: q.timeLimit,
-      points: q.points,
-      choices: shuffle.map((i) => q.choices[i].text),
-      choiceImages: shuffle.map((i) => q.choices[i].image),
-      correctCount: q.type === 'quiz' ? q.choices.filter((c) => c.correct).length : 1,
-      slider: q.type === 'slider' ? { min: q.slider.min, max: q.slider.max, step: q.slider.step } : undefined,
-      scale: q.type === 'scale' ? q.scale : undefined,
-      maxIdeas: q.type === 'brainstorm' ? q.maxIdeas : undefined,
-    };
+    return toPublicQuestion(q, this.shuffles[this.qIndex]);
   }
 
   private remainingMs(): number {
@@ -548,7 +527,9 @@ export class Game {
     switch (q.type) {
       case 'quiz':
       case 'truefalse':
-      case 'poll': {
+      case 'poll':
+      case 'oddone':
+      case 'audio': {
         const origCounts = q.choices.map(() => 0);
         for (const r of recs) if (r.answer.kind === 'choice') for (const i of r.answer.indices) origCounts[i]++;
         data.counts = shuffle.map((i) => origCounts[i]);
@@ -577,6 +558,33 @@ export class Game {
       case 'order':
         data.correctOrder = q.choices.map((c) => c.text);
         data.orderCorrectCount = recs.filter((r) => r.ev.correct).length;
+        break;
+      case 'estimate': {
+        const guesses = [...this.players.values()]
+          .map((p) => ({ p, a: p.answers[this.qIndex]?.answer }))
+          .filter((x): x is { p: Player; a: { kind: 'number'; value: number } } => x.a?.kind === 'number');
+        const dist = (v: number) => Math.abs(v - q.estimate.answer);
+        data.estimate = {
+          answer: q.estimate.answer,
+          unit: q.estimate.unit,
+          values: guesses.map((g) => g.a.value),
+          closest: [...guesses]
+            .sort((a, b) => dist(a.a.value) - dist(b.a.value))
+            .slice(0, 3)
+            .map((g) => ({ name: g.p.name, avatar: g.p.avatar, value: g.a.value })),
+        };
+        break;
+      }
+      case 'match':
+        data.pairs = q.choices.map((c) => ({ left: c.text, right: c.match ?? '' }));
+        data.allCorrectCount = recs.filter((r) => r.ev.correct).length;
+        break;
+      case 'groups':
+        data.groupSolution = q.groups.map((name, g) => ({ name, items: q.choices.filter((c) => c.group === g).map((c) => c.text) }));
+        data.allCorrectCount = recs.filter((r) => r.ev.correct).length;
+        break;
+      case 'buzzer':
+        data.accepted = q.accepted;
         break;
       case 'pin':
       case 'droppin':
@@ -720,7 +728,7 @@ export class Game {
         answers: this.questions.map((q, i) => {
           const r = p.answers[i];
           return {
-            answer: describeAnswer(q, r?.answer, q.type === 'order' ? this.shuffles[i] : undefined),
+            answer: describeAnswer(q, r?.answer, usesShuffle(q) ? this.shuffles[i] : undefined),
             correct: !!r?.ev.correct,
             points: r?.points ?? 0,
             timeMs: r ? r.elapsedMs : null,
@@ -753,6 +761,8 @@ export function validAnswerShape(q: Question, a: unknown): a is Answer {
     case 'quiz':
     case 'truefalse':
     case 'poll':
+    case 'oddone':
+    case 'audio':
       return o.kind === 'choice' && Array.isArray(o.indices) && o.indices.length <= n && o.indices.every(isIdx);
     case 'typeanswer':
       return o.kind === 'text' && typeof o.value === 'string' && o.value.length <= 100;
@@ -785,6 +795,19 @@ export function validAnswerShape(q: Question, a: unknown): a is Answer {
         o.order.every(isIdx) &&
         new Set(o.order).size === n
       );
+    case 'estimate':
+      return o.kind === 'number' && typeof o.value === 'number' && Number.isFinite(o.value);
+    case 'match':
+      return (
+        o.kind === 'pairs' &&
+        Array.isArray(o.pairs) &&
+        o.pairs.length === n &&
+        o.pairs.every(isIdx) &&
+        new Set(o.pairs).size === n
+      );
+    case 'groups':
+      return o.kind === 'groups' && Array.isArray(o.groups) && o.groups.length === n && o.groups.every((g) => isInt(g, 0, q.groups.length - 1));
+    case 'buzzer':
     case 'slide':
       return false;
   }

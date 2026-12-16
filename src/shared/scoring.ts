@@ -43,8 +43,31 @@ export function evaluate(q: Question, a: Answer, shuffle?: number[]): Evaluation
       const d = Math.hypot((a.x - x) / r, (a.y - y) / (r * aspect));
       return d <= 1 ? right(1) : wrong();
     }
+    case 'buzzer':
+      // Judged by the host in the game; never evaluated from an answer.
+      return wrong();
+    case 'estimate': {
+      if (a.kind !== 'number' || !Number.isFinite(a.value)) return wrong();
+      const { answer, margin } = q.estimate;
+      const dist = Math.abs(a.value - answer);
+      if (dist > margin) return wrong();
+      // Spot on = full points, at the edge of the margin = 10 %.
+      return right(1 - (dist / margin) * 0.9);
+    }
+    case 'match': {
+      if (a.kind !== 'pairs' || a.pairs.length !== q.choices.length) return wrong();
+      const ok = a.pairs.every((disp, left) => (shuffle ? shuffle[disp] : disp) === left);
+      return ok ? right(1) : wrong();
+    }
+    case 'groups': {
+      if (a.kind !== 'groups' || a.groups.length !== q.choices.length) return wrong();
+      const ok = a.groups.every((g, disp) => q.choices[shuffle ? shuffle[disp] : disp]?.group === g);
+      return ok ? right(1) : wrong();
+    }
     case 'quiz':
-    case 'truefalse': {
+    case 'truefalse':
+    case 'oddone':
+    case 'audio': {
       if (a.kind !== 'choice' || a.indices.length === 0) return wrong();
       const correctSet = new Set(q.choices.map((c, i) => (c.correct ? i : -1)).filter((i) => i >= 0));
       // Multi-select: every pick must be correct; at least one pick needed.
@@ -117,5 +140,9 @@ export function describeAnswer(q: Question, a: Answer | undefined, shuffle?: num
       return `(${Math.round(a.x * 100)}%, ${Math.round(a.y * 100)}%)`;
     case 'ideas':
       return a.values.join(' | ');
+    case 'pairs':
+      return a.pairs.map((disp, left) => `${q.choices[left]?.text ?? '?'} = ${q.choices[shuffle ? shuffle[disp] : disp]?.match ?? '?'}`).join(', ');
+    case 'groups':
+      return a.groups.map((g, disp) => `${q.choices[shuffle ? shuffle[disp] : disp]?.text ?? '?'} → ${q.groups[g] ?? '?'}`).join(', ');
   }
 }

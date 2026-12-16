@@ -529,15 +529,47 @@ export function QuestionMedia({
       />
     );
   }
-  if (!q.image) return null;
+  const clip = q.audio && playing ? <AudioClip clip={q.audio} /> : null;
+  if (!q.image) return clip;
   const reveal = q.imageEffect === "reveal" && revealMs !== undefined;
   return (
-    <img
-      src={q.image}
-      alt=""
-      className={`q-image zoom-in ${reveal ? "reveal-effect" : ""}`}
-      style={reveal ? { animationDuration: `0.6s, ${revealMs}ms` } : undefined}
-    />
+    <>
+      <img
+        src={q.image}
+        alt=""
+        className={`q-image zoom-in ${reveal ? "reveal-effect" : ""}`}
+        style={reveal ? { animationDuration: `0.6s, ${revealMs}ms` } : undefined}
+      />
+      {clip}
+    </>
+  );
+}
+
+/** Plays an audio question's clip (start..end), with a big animated speaker and replay button. */
+function AudioClip({ clip }: { clip: { url: string; start: number; end: number } }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [playingNow, setPlayingNow] = useState(false);
+  const range = clip.end > clip.start ? `#t=${clip.start},${clip.end}` : `#t=${clip.start}`;
+  const replay = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.currentTime = clip.start;
+    void el.play().catch(() => undefined);
+  };
+  return (
+    <div className="audio-clip">
+      <button type="button" className={`audio-speaker ${playingNow ? "on" : ""}`} onClick={replay} aria-label="play">
+        {playingNow ? "🔊" : "🔈"}
+      </button>
+      <audio
+        ref={ref}
+        src={`${clip.url}${range}`}
+        autoPlay
+        onPlay={() => setPlayingNow(true)}
+        onPause={() => setPlayingNow(false)}
+        onEnded={() => setPlayingNow(false)}
+      />
+    </div>
   );
 }
 

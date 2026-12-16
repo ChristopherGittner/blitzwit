@@ -379,7 +379,7 @@ export function AnswerForm({
     <div className="answer-area">
       {(showText || pinTypes) && <h2 className="q-text-small">{q.text}</h2>}
       {error && <p className="error">{t(error)}</p>}
-      {(q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll') && (
+      {(q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll' || q.type === 'oddone' || q.type === 'audio') && (
         <ChoiceTiles q={q} showText={showText} onSubmit={(indices) => send({ kind: 'choice', indices })} />
       )}
       {q.type === 'typeanswer' && <TextAnswer max={60} onSubmit={(value) => send({ kind: 'text', value })} />}
@@ -399,6 +399,9 @@ export function AnswerForm({
       {q.type === 'nps' && (
         <ScaleAnswer values={Array.from({ length: 11 }, (_, i) => i)} nps onSubmit={(value) => send({ kind: 'number', value })} />
       )}
+      {q.type === 'estimate' && <EstimateAnswer unit={q.unit} onSubmit={(value) => send({ kind: 'number', value })} />}
+      {q.type === 'match' && <MatchAnswer q={q} onSubmit={(pairs) => send({ kind: 'pairs', pairs })} />}
+      {q.type === 'groups' && <GroupsAnswer q={q} onSubmit={(groups) => send({ kind: 'groups', groups })} />}
       {q.type === 'brainstorm' && <IdeasAnswer max={q.maxIdeas ?? 1} onSubmit={(values) => send({ kind: 'ideas', values })} />}
     </div>
   );
@@ -406,7 +409,7 @@ export function AnswerForm({
 
 function ChoiceTiles({ q, showText, onSubmit }: { q: PublicQuestion; showText: boolean; onSubmit: (i: number[]) => void }) {
   const { t } = useI18n();
-  const multi = q.type === 'quiz' && q.correctCount > 1;
+  const multi = (q.type === 'quiz' || q.type === 'audio') && q.correctCount > 1;
   const [picked, setPicked] = useState<number[]>([]);
   return (
     <>
@@ -601,6 +604,140 @@ function IdeasAnswer({ max, onSubmit }: { max: number; onSubmit: (v: string[]) =
         ))}
       </div>
       <button className="btn btn-primary btn-big" disabled={!filled.length} onClick={() => onSubmit(filled)}>
+        {t('play.submit')}
+      </button>
+    </div>
+  );
+}
+
+function EstimateAnswer({ unit, onSubmit }: { unit?: string; onSubmit: (v: number) => void }) {
+  const { t } = useI18n();
+  const [v, setV] = useState('');
+  // Accept "1.234,5" and "1,234.5" alike: the last separator is the decimal point.
+  const parsed = (() => {
+    const s = v.replace(/\s/g, '');
+    if (!s) return NaN;
+    const last = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+    const norm = last < 0 ? s : s.slice(0, last).replace(/[.,]/g, '') + '.' + s.slice(last + 1);
+    return /^-?\d*\.?\d+$/.test(norm) ? Number(norm) : NaN;
+  })();
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (Number.isFinite(parsed)) onSubmit(parsed);
+      }}
+    >
+      <div className="estimate-input">
+        <input className="big-input" inputMode="decimal" autoFocus maxLength={20} placeholder={t('play.yourGuess')} value={v} onChange={(e) => setV(e.target.value)} />
+        {unit && <span className="unit">{unit}</span>}
+      </div>
+      <button className="btn btn-primary btn-big" disabled={!Number.isFinite(parsed)}>
+        🎯 {t('play.submit')}
+      </button>
+    </form>
+  );
+}
+
+const PAIR_COLORS = ['#ff6b6b', '#4dabf7', '#ffd43b', '#51cf66', '#cc5de8', '#ff922b'];
+
+function MatchAnswer({ q, onSubmit }: { q: PublicQuestion; onSubmit: (pairs: number[]) => void }) {
+  const { t } = useI18n();
+  const rights = q.matches ?? [];
+  // pairs[left] = right display index
+  const [pairs, setPairs] = useState<(number | undefined)[]>(() => q.choices.map(() => undefined));
+  const [active, setActive] = useState<number | undefined>(0);
+  const pick = (right: number) => {
+    if (active === undefined) return;
+    setPairs((p) => {
+      const next = p.map((r) => (r === right ? undefined : r));
+      next[active] = right;
+      const free = next.findIndex((r) => r === undefined);
+      setActive(free >= 0 ? free : undefined);
+      return next;
+    });
+  };
+  const leftOf = (right: number) => pairs.indexOf(right);
+  const done = pairs.every((p) => p !== undefined);
+  return (
+    <div className="stack">
+      <p className="hint">{t('play.matchHint')}</p>
+      <div className="match-cols">
+        <div className="match-col">
+          {q.choices.map((c, i) => (
+            <button
+              key={i}
+              className={`match-item ${active === i ? 'active' : ''} ${pairs[i] !== undefined ? 'paired' : ''}`}
+              style={pairs[i] !== undefined ? { background: PAIR_COLORS[i % PAIR_COLORS.length] } : undefined}
+              onClick={() => setActive(i)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+        <div className="match-col">
+          {rights.map((r, i) => {
+            const l = leftOf(i);
+            return (
+              <button
+                key={i}
+                className={`match-item ${l >= 0 ? 'paired' : ''}`}
+                style={l >= 0 ? { background: PAIR_COLORS[l % PAIR_COLORS.length] } : undefined}
+                onClick={() => pick(i)}
+              >
+                {r}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="row">
+        <button
+          className="btn"
+          onClick={() => {
+            setPairs(q.choices.map(() => undefined));
+            setActive(0);
+          }}
+        >
+          {t('play.reset')}
+        </button>
+        <button className="btn btn-primary" disabled={!done} onClick={() => onSubmit(pairs as number[])}>
+          {t('play.submit')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function GroupsAnswer({ q, onSubmit }: { q: PublicQuestion; onSubmit: (groups: number[]) => void }) {
+  const { t } = useI18n();
+  const groups = q.groups ?? [];
+  const [picked, setPicked] = useState<(number | undefined)[]>(() => q.choices.map(() => undefined));
+  const done = picked.every((g) => g !== undefined);
+  return (
+    <div className="stack">
+      <p className="hint">{t('play.groupsHint')}</p>
+      <div className="groups-list">
+        {q.choices.map((c, i) => (
+          <div key={i} className="groups-row">
+            <span className="groups-item">{c}</span>
+            <div className="groups-buttons">
+              {groups.map((g, gi) => (
+                <button
+                  key={gi}
+                  className={picked[i] === gi ? 'on' : ''}
+                  style={{ background: picked[i] === gi ? TILE_COLORS[gi] : undefined, borderColor: TILE_COLORS[gi] }}
+                  onClick={() => setPicked((p) => p.map((x, j) => (j === i ? gi : x)))}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <button className="btn btn-primary btn-big" disabled={!done} onClick={() => onSubmit(picked as number[])}>
         {t('play.submit')}
       </button>
     </div>

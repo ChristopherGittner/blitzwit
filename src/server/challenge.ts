@@ -1,9 +1,10 @@
 import { describeAnswer, evaluate, pointsFor } from '../shared/scoring.js';
-import { playableQuestion, randomId } from '../shared/quiz.js';
+import { makeShuffle, playableQuestion, randomId, toPublicQuestion, usesShuffle } from '../shared/quiz.js';
 import { containsRude, maskRude } from '../shared/text.js';
 import {
   AVATARS,
   isScored,
+  LIVE_ONLY_TYPES,
   type Answer,
   type Challenge,
   type ChallengeFeedback,
@@ -61,7 +62,8 @@ export class Challenges {
   }
 
   async create(quiz: Quiz, deadline: Date, opts: Partial<Challenge['options']>, ownerId: string): Promise<Challenge> {
-    const questions = quiz.questions.map(playableQuestion);
+    // Buzzer rounds need a host to judge, so they are left out of self-paced challenges.
+    const questions = quiz.questions.filter((q) => !LIVE_ONLY_TYPES.includes(q.type)).map(playableQuestion);
     const c: Challenge = {
       id: randomId(12),
       quiz: { ...quiz, questions },
@@ -72,12 +74,7 @@ export class Challenges {
       },
       createdAt: new Date().toISOString(),
       deadline: deadline.toISOString(),
-      shuffles: questions.map((q) => {
-        const ids = q.choices.map((_, i) => i);
-        if (q.type === 'order') return shuffleNotIdentity(ids);
-        if (q.type === 'quiz' && opts.shuffleAnswers) return shuffle(ids);
-        return ids;
-      }),
+      shuffles: questions.map((q) => makeShuffle(q, opts.shuffleAnswers === true, shuffle, shuffleNotIdentity)),
       players: [],
       ownerId,
     };
@@ -246,7 +243,7 @@ export class Challenges {
   private record(c: Challenge, p: Challenge['players'][number], a: Answer | undefined, elapsed: number): ChallengeFeedback {
     const q = c.quiz.questions[p.current];
     const shuffleMap = c.shuffles[p.current];
-    const ev = a ? evaluate(q, a, q.type === 'order' ? shuffleMap : undefined) : { correct: false, quality: 0, neutral: !isScored(q.type) };
+    const ev = a ? evaluate(q, a, usesShuffle(q) ? shuffleMap : undefined) : { correct: false, quality: 0, neutral: !isScored(q.type) };
     let points = 0;
     if (isScored(q.type)) {
       if (ev.correct) {
@@ -256,7 +253,7 @@ export class Challenges {
       } else p.streak = 0;
     }
     p.answers[p.current] = {
-      answer: describeAnswer(q, a, q.type === 'order' ? shuffleMap : undefined),
+      answer: describeAnswer(q, a, usesShuffle(q) ? shuffleMap : undefined),
       correct: ev.correct,
       points,
       timeMs: a ? elapsed : null,
@@ -300,7 +297,15 @@ function solution(q: Question): string | undefined {
   switch (q.type) {
     case 'quiz':
     case 'truefalse':
+    case 'oddone':
+    case 'audio':
       return q.choices.filter((c) => c.correct).map((c) => c.text).join(' + ');
+    case 'estimate':
+      return `${q.estimate.answer}${q.estimate.unit ? ` ${q.estimate.unit}` : ''}`;
+    case 'match':
+      return q.choices.map((c) => `${c.text} = ${c.match ?? ''}`).join(', ');
+    case 'groups':
+      return q.groups.map((g, i) => `${g}: ${q.choices.filter((c) => c.group === i).map((c) => c.text).join(', ')}`).join(' · ');
     case 'typeanswer':
       return q.accepted.join(' / ');
     case 'slider':
@@ -313,22 +318,7 @@ function solution(q: Question): string | undefined {
 }
 
 export function publicQuestion(q: Question, shuffleMap: number[]): PublicQuestion {
-  return {
-    type: q.type,
-    text: q.text,
-    body: q.body,
-    image: q.image,
-    imageEffect: q.imageEffect,
-    video: q.video,
-    timeLimit: q.timeLimit,
-    points: q.points,
-    choices: shuffleMap.map((i) => q.choices[i].text),
-    choiceImages: shuffleMap.map((i) => q.choices[i].image),
-    correctCount: q.type === 'quiz' ? q.choices.filter((c) => c.correct).length : 1,
-    slider: q.type === 'slider' ? { min: q.slider.min, max: q.slider.max, step: q.slider.step } : undefined,
-    scale: q.type === 'scale' ? q.scale : undefined,
-    maxIdeas: q.type === 'brainstorm' ? q.maxIdeas : undefined,
-  };
+  return toPublicQuestion(q, shuffleMap);
 }
 
 export function toReport(c: Challenge): Report {

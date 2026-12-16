@@ -509,6 +509,20 @@ const AUDIO_TYPES: Record<string, string> = {
 
 api.get('/soundtracks', (_req, res) => res.json(store.listSoundtracks()));
 
+// Short audio clips for "audio" questions; any signed-in host may upload them.
+api.post(
+  '/uploads/audio',
+  express.raw({ type: Object.keys(AUDIO_TYPES), limit: '10mb' }),
+  wrap(async (req, res) => {
+    const declared = AUDIO_TYPES[(req.header('content-type') ?? '').split(';')[0].trim().toLowerCase()];
+    const ext = Buffer.isBuffer(req.body) && req.body.length > 0 ? sniffAudio(req.body) : undefined;
+    if (!declared || !ext) return res.status(400).json({ error: 'error.badAudio' });
+    const file = `${randomId(16)}.${ext}`;
+    await fs.writeFile(path.join(store.uploadDir, file), req.body);
+    res.status(201).json({ url: `/uploads/${file}` });
+  }),
+);
+
 api.post(
   '/admin/soundtracks',
   requireAdmin,

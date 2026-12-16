@@ -76,7 +76,7 @@ export function HostLive({ pin }: { pin: string }) {
     const p = prev.current;
     audio.setStyle(view.options.music);
     const slide = view.question?.type === 'slide';
-    const hasVideo = !!view.question?.video;
+    const hasVideo = !!view.question?.video || !!view.question?.audio;
     const track: Record<string, Track | null> = {
       lobby: 'lobby',
       getready: null,
@@ -374,7 +374,7 @@ function QuestionScreen({ view, onSkip }: { view: HostView; onSkip: () => void }
 
 function ChoicesBoard({ q, reveal }: { q: PublicQuestion; reveal?: RevealData }) {
   const { t } = useI18n();
-  if (q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll') {
+  if (q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll' || q.type === 'oddone' || q.type === 'audio') {
     return (
       <div className={`host-tiles n${q.choices.length}`}>
         {q.choices.map((c, i) => {
@@ -406,6 +406,47 @@ function ChoicesBoard({ q, reveal }: { q: PublicQuestion; reveal?: RevealData })
     );
   }
   if (q.type === 'nps') return <div className="slider-hint card">😞 0 … 10 😍</div>;
+  if (q.type === 'estimate') return <div className="slider-hint card">🎯 {t('host.estimateHint')}{q.unit ? ` (${q.unit})` : ''}</div>;
+  if (q.type === 'match') {
+    return (
+      <div className="match-board">
+        <div className="match-col">
+          {q.choices.map((c, i) => (
+            <div key={i} className="order-chip pop-in" style={{ background: TILE_COLORS[i % TILE_COLORS.length], animationDelay: `${i * 80}ms` }}>
+              {c}
+            </div>
+          ))}
+        </div>
+        <div className="match-col">
+          {q.matches?.map((c, i) => (
+            <div key={i} className="order-chip pop-in" style={{ animationDelay: `${i * 80 + 200}ms` }}>
+              {c}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (q.type === 'groups') {
+    return (
+      <div className="stack center">
+        <div className="row wrap center">
+          {q.groups?.map((g, i) => (
+            <span key={i} className="group-pill" style={{ background: TILE_COLORS[i] }}>
+              {g}
+            </span>
+          ))}
+        </div>
+        <div className="order-board">
+          {q.choices.map((c, i) => (
+            <div key={i} className="order-chip pop-in" style={{ animationDelay: `${i * 60}ms` }}>
+              {c}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   if (q.type === 'order') {
     return (
       <div className="order-board">
@@ -452,7 +493,7 @@ function RevealScreen({ view, onNext }: { view: HostView; onNext: () => void }) 
   const q = view.question!;
   const r = view.reveal!;
   const max = Math.max(1, ...r.counts);
-  const showBoard = ['quiz', 'truefalse', 'poll'].includes(q.type);
+  const showBoard = ['quiz', 'truefalse', 'poll', 'oddone', 'audio'].includes(q.type);
   const nextLabel =
     q.type === 'brainstorm' && !r.voted && (r.ideas?.length ?? 0) >= 2 ? `🗳️ ${t('host.startVote')}` : `${t('host.next')} →`;
   return (
@@ -504,6 +545,41 @@ function RevealScreen({ view, onNext }: { view: HostView; onNext: () => void }) 
           </div>
         )}
         {q.type === 'slider' && q.slider && <SliderReveal q={q} r={r} />}
+        {q.type === 'estimate' && r.estimate && <EstimateReveal e={r.estimate} answered={r.answeredCount} />}
+        {q.type === 'match' && r.pairs && (
+          <div className="stack center">
+            <div className="muted">{t('host.correctPairs')}</div>
+            <div className="pair-list">
+              {r.pairs.map((p, i) => (
+                <div key={i} className="pair-row pop-in" style={{ animationDelay: `${i * 150}ms` }}>
+                  <span style={{ background: TILE_COLORS[i % TILE_COLORS.length] }}>{p.left}</span>⟷<span>{p.right}</span>
+                </div>
+              ))}
+            </div>
+            <p>
+              {r.allCorrectCount}/{r.answeredCount} {t('host.gotItRight')}
+            </p>
+          </div>
+        )}
+        {q.type === 'groups' && r.groupSolution && (
+          <div className="stack center">
+            <div className="group-solution">
+              {r.groupSolution.map((g, i) => (
+                <div key={i} className="group-box pop-in" style={{ borderColor: TILE_COLORS[i], animationDelay: `${i * 200}ms` }}>
+                  <h3 style={{ background: TILE_COLORS[i] }}>{g.name}</h3>
+                  {g.items.map((it) => (
+                    <div key={it} className="group-item">
+                      {it}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <p>
+              {r.allCorrectCount}/{r.answeredCount} {t('host.gotItRight')}
+            </p>
+          </div>
+        )}
         {q.type === 'order' && (
           <div className="stack center">
             <div className="muted">{t('host.correctOrder')}</div>
@@ -594,6 +670,34 @@ function RevealScreen({ view, onNext }: { view: HostView; onNext: () => void }) 
       <button className="btn btn-primary btn-big next-btn" onClick={onNext}>
         {nextLabel}
       </button>
+    </div>
+  );
+}
+
+function EstimateReveal({ e, answered }: { e: NonNullable<RevealData['estimate']>; answered: number }) {
+  const { t } = useI18n();
+  const unit = e.unit ? ` ${e.unit}` : '';
+  return (
+    <div className="stack center">
+      <div className="muted">{t('host.correctAnswer')}</div>
+      <div className="big-number pop-in">
+        {formatNum(e.answer)}
+        {unit}
+      </div>
+      {e.closest.length > 0 && (
+        <>
+          <div className="muted">{t('host.closest')}</div>
+          <div className="accepted-list">
+            {e.closest.map((c, i) => (
+              <span key={i} className="answer-pill correct pop-in" style={{ animationDelay: `${300 + i * 200}ms` }}>
+                {['🥇', '🥈', '🥉'][i]} {c.avatar} {c.name}: {formatNum(c.value)}
+                {unit}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+      {answered === 0 && <div className="waiting">{t('host.noAnswers')}</div>}
     </div>
   );
 }

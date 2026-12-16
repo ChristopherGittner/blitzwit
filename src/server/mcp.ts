@@ -27,6 +27,12 @@ Scored types:
   slider      slider: { min, max, step, answer, tolerance }
   pin         image + pinArea: { x, y, r, aspect } relative 0..1 (circle around the correct spot; r relative to width; aspect = image width/height, default 1)
   order       choices: [{ text }] 2-6 items IN THE CORRECT ORDER (players get them shuffled)
+  estimate    estimate: { answer: number, margin: number, unit?: string } (players type a number; within +/- margin scores, closer = more points)
+  match       choices: [{ text, match }] 2-6 pairs (left = text, right = match; players get the right side shuffled)
+  groups      groups: ["Mammal", "Reptile"] (2-3 names) + choices: [{ text, group: index into groups }] 2-8 items
+  oddone      choices: [{ text, correct }] 3-6 items, exactly ONE correct = the odd one out
+  audio       audio: { url: audio file URL, start, end } + choices like quiz ("What is this sound?")
+  buzzer      accepted: string[] = answer key shown only to the host; players buzz in, the host judges (live games only)
 
 Opinion types (no points):
   poll        choices: [{ text }]

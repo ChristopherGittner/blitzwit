@@ -10,6 +10,12 @@ export type QuestionType =
   | 'slider'
   | 'pin'
   | 'order'
+  | 'estimate'
+  | 'match'
+  | 'groups'
+  | 'oddone'
+  | 'audio'
+  | 'buzzer'
   // Opinions (no points)
   | 'poll'
   | 'scale'
@@ -21,7 +27,26 @@ export type QuestionType =
   // Presenting
   | 'slide';
 
-export const SCORED_TYPES: QuestionType[] = ['quiz', 'truefalse', 'typeanswer', 'slider', 'pin', 'order'];
+export const SCORED_TYPES: QuestionType[] = [
+  'quiz',
+  'truefalse',
+  'typeanswer',
+  'slider',
+  'pin',
+  'order',
+  'estimate',
+  'match',
+  'groups',
+  'oddone',
+  'audio',
+  'buzzer',
+];
+/** Types answered by picking tiles, like a classic quiz question. */
+export const CHOICE_TYPES: QuestionType[] = ['quiz', 'truefalse', 'poll', 'oddone', 'audio'];
+/** Types whose answers use the per-question shuffle (display index -> original index). */
+export const SHUFFLED_TYPES: QuestionType[] = ['order', 'match', 'groups'];
+/** Types that only work in a live game (the host has to be there). */
+export const LIVE_ONLY_TYPES: QuestionType[] = ['buzzer'];
 export const OPINION_TYPES: QuestionType[] = ['poll', 'scale', 'nps', 'droppin', 'wordcloud', 'openended', 'brainstorm'];
 export const QUESTION_TYPES: QuestionType[] = [...SCORED_TYPES, ...OPINION_TYPES, 'slide'];
 
@@ -35,6 +60,26 @@ export interface Choice {
   correct: boolean;
   /** Optional image instead of / next to the text (quiz, poll). */
   image?: string;
+  /** match: the partner of this item (right column). */
+  match?: string;
+  /** groups: index of the group this item belongs to. */
+  group?: number;
+}
+
+export interface EstimateSpec {
+  /** The correct number. */
+  answer: number;
+  /** Answers within +/- margin score; the closer, the more points. */
+  margin: number;
+  /** Optional unit shown next to the input, e.g. "m" or "km". */
+  unit: string;
+}
+
+export interface MediaClip {
+  url: string;
+  /** Seconds; end 0 = play to the end. */
+  start: number;
+  end: number;
 }
 
 export interface SliderSpec {
@@ -90,6 +135,11 @@ export interface Question {
   pinArea: PinArea;
   /** brainstorm: ideas per player (1-3). */
   maxIdeas: number;
+  estimate: EstimateSpec;
+  /** groups: the 2-3 group names. */
+  groups: string[];
+  /** audio: the clip the host plays (uploaded or a direct link to an audio file). */
+  audio?: MediaClip;
 }
 
 export type ThemeId = 'lagoon' | 'sunset' | 'forest' | 'galaxy' | 'candy' | 'paper';
@@ -129,7 +179,9 @@ export type Answer =
   | { kind: 'number'; value: number } // slider, scale, nps
   | { kind: 'order'; order: number[] } // order: indices of the shuffled items, in the player's chosen order
   | { kind: 'point'; x: number; y: number } // pin, droppin
-  | { kind: 'ideas'; values: string[] }; // brainstorm
+  | { kind: 'ideas'; values: string[] } // brainstorm
+  | { kind: 'pairs'; pairs: number[] } // match: pairs[left index] = displayed right index
+  | { kind: 'groups'; groups: number[] }; // groups: group index per displayed item
 
 export type Phase = 'lobby' | 'getready' | 'question' | 'reveal' | 'vote' | 'scoreboard' | 'podium';
 
@@ -210,6 +262,13 @@ export interface PublicQuestion {
   slider?: { min: number; max: number; step: number };
   scale?: ScaleSpec;
   maxIdeas?: number;
+  /** match: right-hand items, shuffled. */
+  matches?: string[];
+  /** groups: group names. */
+  groups?: string[];
+  /** estimate: unit. */
+  unit?: string;
+  audio?: MediaClip;
 }
 
 export interface PlayerResult {
@@ -269,6 +328,14 @@ export interface RevealData {
   /** wordcloud: word frequencies. openended: answer texts. */
   words?: { text: string; count: number }[];
   texts?: string[];
+  /** estimate: the answer, every guess and the closest players. */
+  estimate?: { answer: number; unit: string; values: number[]; closest: { name: string; avatar: string; value: number }[] };
+  /** match: the correct pairs. */
+  pairs?: { left: string; right: string }[];
+  /** groups: the correct sorting. */
+  groupSolution?: { name: string; items: string[] }[];
+  /** match / groups: players who got everything right. */
+  allCorrectCount?: number;
   /** brainstorm */
   ideas?: Idea[];
   voted?: boolean;

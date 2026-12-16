@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MAX_CHOICES, newQuestion, randomId, TIME_LIMITS, validateForPlay, withTypeDefaults } from '../../shared/quiz';
+import { MAX_CHOICES, MAX_ITEMS, newQuestion, randomId, TIME_LIMITS, validateForPlay, withTypeDefaults } from '../../shared/quiz';
 import { IMAGE_TYPES, isScored, OPINION_TYPES, QUESTION_TYPES, SCORED_TYPES, THEMES, type Question, type QuestionType, type Quiz } from '../../shared/types';
 import { api, type EditableQuiz } from '../api';
 import { go } from '../App';
@@ -21,6 +21,12 @@ const TYPE_ICONS: Record<QuestionType, string> = {
   openended: '💬',
   brainstorm: '💡',
   slide: '🖼️',
+  estimate: '🎯',
+  match: '🔗',
+  groups: '🗂️',
+  oddone: '🙃',
+  audio: '🎵',
+  buzzer: '🔔',
 };
 
 const TYPE_GROUPS: [string, QuestionType[]][] = [
@@ -240,6 +246,16 @@ function QuestionEditor({
   const [uploadErr, setUploadErr] = useState('');
   const set = <K extends keyof Question>(k: K, v: Question[K]) => onChange({ ...q, [k]: v });
 
+  const uploadAudio = async (file: File) => {
+    try {
+      const { url } = await api.uploadAudio(file);
+      set('audio', { start: 0, end: 0, ...q.audio, url });
+      setUploadErr('');
+    } catch (e) {
+      setUploadErr((e as Error).message);
+    }
+  };
+
   const upload = async (file: File) => {
     try {
       const { url } = await api.upload(file);
@@ -445,7 +461,166 @@ function QuestionEditor({
         </label>
       )}
 
-      {(q.type === 'quiz' || q.type === 'poll' || q.type === 'truefalse') && (
+      {q.type === 'audio' && (
+        <div className="stack left">
+          <div className="row wrap">
+            <input
+              className="input grow"
+              placeholder={`🎵 ${t('edit.audioUrl')}`}
+              value={q.audio?.url ?? ''}
+              onChange={(e) => set('audio', e.target.value.trim() ? { start: 0, end: 0, ...q.audio, url: e.target.value.trim() } : undefined)}
+            />
+            <label className="btn small">
+              ⬆ {t('edit.upload')}
+              <input type="file" accept="audio/*,.mp3,.ogg,.opus,.wav,.flac,.m4a,.webm" hidden onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])} />
+            </label>
+          </div>
+          {q.audio && (
+            <div className="row wrap">
+              <audio controls preload="none" src={q.audio.url} />
+              <label className="field-inline">
+                {t('edit.videoStart')}
+                <input className="input" style={{ width: 80 }} type="number" min={0} value={q.audio.start} onChange={(e) => set('audio', { ...q.audio!, start: Number(e.target.value) })} />
+              </label>
+              <label className="field-inline">
+                {t('edit.videoEnd')}
+                <input className="input" style={{ width: 80 }} type="number" min={0} value={q.audio.end} onChange={(e) => set('audio', { ...q.audio!, end: Number(e.target.value) })} />
+              </label>
+            </div>
+          )}
+          <p className="muted small">{t('edit.audioHint')}</p>
+        </div>
+      )}
+
+      {q.type === 'estimate' && (
+        <div className="slider-edit">
+          <label className="field">
+            {t('edit.correctValue')}
+            <input className="input" type="number" value={q.estimate.answer} onChange={(e) => set('estimate', { ...q.estimate, answer: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            {t('edit.margin')}
+            <input className="input" type="number" min={0} value={q.estimate.margin} onChange={(e) => set('estimate', { ...q.estimate, margin: Math.abs(Number(e.target.value)) })} />
+          </label>
+          <label className="field">
+            {t('edit.unit')}
+            <input className="input" maxLength={20} placeholder="m, km, €…" value={q.estimate.unit} onChange={(e) => set('estimate', { ...q.estimate, unit: e.target.value })} />
+          </label>
+          <p className="muted small">{t('edit.estimateHint')}</p>
+        </div>
+      )}
+
+      {q.type === 'match' && (
+        <div className="stack left">
+          <p className="muted">{t('edit.matchHint')}</p>
+          {q.choices.map((c, i) => (
+            <div key={i} className="row match-edit">
+              <input
+                className="input grow"
+                value={c.text}
+                maxLength={120}
+                placeholder={`${t('edit.left')} ${i + 1}`}
+                onChange={(e) => set('choices', q.choices.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+              />
+              <span className="pair-link" style={{ background: TILE_COLORS[i % TILE_COLORS.length] }}>
+                ⟷
+              </span>
+              <input
+                className="input grow"
+                value={c.match ?? ''}
+                maxLength={120}
+                placeholder={`${t('edit.right')} ${i + 1}`}
+                onChange={(e) => set('choices', q.choices.map((x, j) => (j === i ? { ...x, match: e.target.value } : x)))}
+              />
+              {q.choices.length > 2 && (
+                <button className="btn small" onClick={() => set('choices', q.choices.filter((_, j) => j !== i))}>
+                  ✖
+                </button>
+              )}
+            </div>
+          ))}
+          {q.choices.length < MAX_CHOICES && (
+            <button className="btn small" onClick={() => set('choices', [...q.choices, { text: '', match: '', correct: true }])}>
+              ＋ {t('edit.addPair')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {q.type === 'groups' && (
+        <div className="stack left">
+          <p className="muted">{t('edit.groupsHint')}</p>
+          <div className="row wrap">
+            {q.groups.map((g, gi) => (
+              <div key={gi} className="row group-name" style={{ borderColor: TILE_COLORS[gi] }}>
+                <input
+                  className="input"
+                  value={g}
+                  maxLength={40}
+                  placeholder={`${t('edit.group')} ${gi + 1}`}
+                  onChange={(e) => set('groups', q.groups.map((x, j) => (j === gi ? e.target.value : x)))}
+                />
+                {q.groups.length > 2 && (
+                  <button
+                    className="btn small"
+                    onClick={() =>
+                      onChange({
+                        ...q,
+                        groups: q.groups.filter((_, j) => j !== gi),
+                        choices: q.choices.map((c) => ({ ...c, group: c.group === gi ? 0 : (c.group ?? 0) > gi ? (c.group ?? 0) - 1 : c.group })),
+                      })
+                    }
+                  >
+                    ✖
+                  </button>
+                )}
+              </div>
+            ))}
+            {q.groups.length < 3 && (
+              <button className="btn small" onClick={() => set('groups', [...q.groups, ''])}>
+                ＋ {t('edit.addGroup')}
+              </button>
+            )}
+          </div>
+          {q.choices.map((c, i) => (
+            <div key={i} className="row">
+              <input
+                className="input grow"
+                value={c.text}
+                maxLength={120}
+                placeholder={`${t('edit.item')} ${i + 1}`}
+                onChange={(e) => set('choices', q.choices.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+              />
+              <select
+                className="select"
+                style={{ borderColor: TILE_COLORS[c.group ?? 0] }}
+                value={c.group ?? 0}
+                onChange={(e) => set('choices', q.choices.map((x, j) => (j === i ? { ...x, group: Number(e.target.value) } : x)))}
+              >
+                {q.groups.map((g, gi) => (
+                  <option key={gi} value={gi}>
+                    {g || `${t('edit.group')} ${gi + 1}`}
+                  </option>
+                ))}
+              </select>
+              {q.choices.length > 2 && (
+                <button className="btn small" onClick={() => set('choices', q.choices.filter((_, j) => j !== i))}>
+                  ✖
+                </button>
+              )}
+            </div>
+          ))}
+          {q.choices.length < MAX_ITEMS && (
+            <button className="btn small" onClick={() => set('choices', [...q.choices, { text: '', correct: true, group: 0 }])}>
+              ＋ {t('edit.addItem')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {q.type === 'buzzer' && <p className="muted">{t('edit.buzzerHint')}</p>}
+
+      {(q.type === 'quiz' || q.type === 'poll' || q.type === 'truefalse' || q.type === 'oddone' || q.type === 'audio') && (
         <div className={`choice-edit-grid ${q.type === 'truefalse' ? 'tf' : ''}`}>
           {q.choices.map((c, i) => (
             <div key={i} className="choice-edit" style={{ background: TILE_COLORS[i] }}>
@@ -463,17 +638,17 @@ function QuestionEditor({
               {q.type !== 'poll' && (
                 <button
                   className={`correct-toggle ${c.correct ? 'on' : ''}`}
-                  title={t('edit.markCorrect')}
+                  title={t(q.type === 'oddone' ? 'edit.markOdd' : 'edit.markCorrect')}
                   onClick={() =>
                     set(
                       'choices',
                       q.choices.map((x, j) =>
-                        q.type === 'truefalse' ? { ...x, correct: j === i } : j === i ? { ...x, correct: !x.correct } : x,
+                        q.type === 'truefalse' || q.type === 'oddone' ? { ...x, correct: j === i } : j === i ? { ...x, correct: !x.correct } : x,
                       ),
                     )
                   }
                 >
-                  ✔
+                  {q.type === 'oddone' ? '🙃' : '✔'}
                 </button>
               )}
               {q.type !== 'truefalse' && q.choices.length > 2 && (
@@ -520,9 +695,9 @@ function QuestionEditor({
         </div>
       )}
 
-      {q.type === 'typeanswer' && (
+      {(q.type === 'typeanswer' || q.type === 'buzzer') && (
         <div className="stack left">
-          <strong>{t('edit.accepted')}</strong>
+          <strong>{t(q.type === 'buzzer' ? 'edit.answerKey' : 'edit.accepted')}</strong>
           {q.accepted.map((a, i) => (
             <div key={i} className="row">
               <input
