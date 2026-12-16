@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_OPTIONS, MUSIC, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio } from '../audio';
-import { LangSwitch, Logo, Modal, ZoomQr } from '../components';
+import { LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 import { go } from '../App';
 import { UserMenu, useUser } from './Login';
@@ -135,14 +135,14 @@ export function Library() {
                   {canEdit(q) ? `✎ ${t('lib.edit')}` : `👁 ${t('lib.view')}`}
                 </a>
                 <button className="btn" title={t('lib.duplicate')} onClick={() => api.duplicateQuiz(q.id).then(load)}>
-                  ⧉
+                  <ToolIcon name="copy" />
                 </button>
                 <button className="btn" title={t('lib.export')} onClick={() => exportQuiz(q.id)}>
-                  ⬇
+                  <ToolIcon name="download" />
                 </button>
                 {q.mine && (
                   <button className={`btn ${q.shared ? 'on' : ''}`} title={t(q.shared ? 'lib.unshare' : 'lib.share')} onClick={() => toggleShare(q)}>
-                    🤝
+                    <ToolIcon name="share" />
                   </button>
                 )}
                 {canEdit(q) && (
@@ -153,7 +153,7 @@ export function Library() {
                       if (confirm(t('common.confirmDelete'))) void api.deleteQuiz(q.id).then(load);
                     }}
                   >
-                    🗑
+                    <ToolIcon name="trash" />
                   </button>
                 )}
               </div>

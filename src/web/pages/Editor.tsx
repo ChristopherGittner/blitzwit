@@ -117,7 +117,7 @@ export function Editor({ id }: { id: string }) {
           <LangSwitch />
           {readOnly ? (
             <button className="btn btn-primary" onClick={duplicate}>
-              ⧉ {t('lib.duplicate')}
+              <ToolIcon name="copy" /> {t('lib.duplicate')}
             </button>
           ) : (
             <button className="btn btn-primary" onClick={save} disabled={!dirty}>

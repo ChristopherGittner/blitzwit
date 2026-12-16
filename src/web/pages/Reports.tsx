@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ChallengeSummary, Report, ReportSummary } from '../../shared/types';
 import { api } from '../api';
-import { LangSwitch, Logo, usePublicBase } from '../components';
+import { LangSwitch, Logo, usePublicBase, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 
 function Head() {
@@ -50,13 +50,13 @@ export function Reports() {
                 👥 {r.playerCount} {t('reports.players')}
               </span>
               <button className="btn small" onClick={() => void api.downloadReportCsv(r.id)}>
-                ⬇ CSV
+                <ToolIcon name="download" /> CSV
               </button>
               <button
                 className="btn small btn-danger"
                 onClick={() => confirm(t('common.confirmDelete')) && api.deleteReport(r.id).then(load)}
               >
-                🗑
+                <ToolIcon name="trash" />
               </button>
             </div>
           ))}
@@ -87,7 +87,7 @@ export function ReportDetail({ id }: { id: string }) {
           <p className="muted">{new Date(r.playedAt).toLocaleString(lang)}</p>
         </div>
         <button className="btn btn-primary" onClick={() => void api.downloadReportCsv(r.id)}>
-          ⬇ {t('reports.csv')}
+          <ToolIcon name="download" /> {t('reports.csv')}
         </button>
       </div>
       <div className="card table-wrap">
@@ -198,7 +198,7 @@ export function Challenges() {
                     </button>
                   )}
                   <button className="btn small btn-danger" onClick={() => confirm(t('common.confirmDelete')) && api.deleteChallenge(c.id).then(load)}>
-                    🗑
+                    <ToolIcon name="trash" />
                   </button>
                 </div>
               </div>

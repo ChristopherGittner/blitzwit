@@ -975,5 +975,5 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .soundtrack-row .input, .soundtrack-upload .input { flex: 1 1 180px; min-width: 140px; }
 .soundtrack-row audio { height: 36px; max-width: 260px; }
 
-.tool-icon { display: block; }
+.tool-icon { display: inline-block; vertical-align: -4px; flex: none; }
 .btn-danger .tool-icon { color: #c62f3a; }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Role, User } from '../../shared/types';
 import { api } from '../api';
-import { LangSwitch, Logo, Modal } from '../components';
+import { LangSwitch, Logo, Modal, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
 
@@ -114,7 +114,7 @@ export function Users() {
                               if (confirm(`${t('common.confirmDelete')}\n${t('users.deleteHint')}`)) void run(() => api.deleteUser(u.id));
                             }}
                           >
-                            🗑
+                            <ToolIcon name="trash" />
                           </button>
                         )}
                       </div>

@@ -3,7 +3,7 @@ import { startRegistration } from '@simplewebauthn/browser';
 import type { ApiTokenInfo, AppConfig, IdentityInfo, PasskeyInfo } from '../../shared/types';
 import { queryParam } from '../App';
 import { api, session } from '../api';
-import { LangSwitch, Logo, usePublicBase } from '../components';
+import { LangSwitch, Logo, usePublicBase, ToolIcon } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
 
@@ -204,7 +204,7 @@ export function Account() {
                     if (confirm(t('common.confirmDelete'))) void api.deleteToken(tk.id).then(loadTokens);
                   }}
                 >
-                  🗑
+                  <ToolIcon name="trash" />
                 </button>
               </li>
             ))}
@@ -287,7 +287,7 @@ function SignInMethods() {
                       if (confirm(t('common.confirmDelete'))) void api.deletePasskey(p.id).then(load);
                     }}
                   >
-                    🗑
+                    <ToolIcon name="trash" />
                   </button>
                 </li>
               ))}

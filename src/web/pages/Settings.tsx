@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { SOUNDTRACK_SLOTS, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
-import { LangSwitch, Logo } from '../components';
+import { LangSwitch, Logo, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
 
@@ -219,7 +219,7 @@ export function Settings() {
               <div className="row">
                 {toggle(p.enabled, (v) => setSso(i, { enabled: v }), t('settings.enabled'))}
                 <button className="btn btn-danger" title={t('common.delete')} onClick={() => set({ sso: s.sso.filter((_, j) => j !== i) })}>
-                  🗑
+                  <ToolIcon name="trash" />
                 </button>
               </div>
             </div>
@@ -363,7 +363,7 @@ function Soundtracks() {
           <audio controls preload="none" src={x.url} />
           <span className="muted small">{(x.size / MB).toFixed(1)} MB</span>
           <button className="btn btn-danger" onClick={() => void remove(x)}>
-            🗑 {t('common.delete')}
+            <ToolIcon name="trash" /> {t('common.delete')}
           </button>
         </div>
       ))}

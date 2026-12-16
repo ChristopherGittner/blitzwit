@@ -612,18 +612,27 @@ export function usePublicBase(): string {
   return base;
 }
 
-const TOOL_PATHS = {
-  up: 'M12 19V5M5 12l7-7 7 7',
-  down: 'M12 5v14M5 12l7 7 7-7',
-  copy: 'M9 9h10v10H9zM5 15V5h10',
-  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+const TOOL_ICONS = {
+  up: <path d="M12 19V5M5 12l7-7 7 7" />,
+  down: <path d="M12 5v14M5 12l7 7 7-7" />,
+  copy: <path d="M9 9h10v10H9zM5 15V5h10" />,
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
+  share: (
+    <>
+      <circle cx="18" cy="5" r="2.6" />
+      <circle cx="6" cy="12" r="2.6" />
+      <circle cx="18" cy="19" r="2.6" />
+      <path d="M8.3 10.8l7.4-4.4M8.3 13.2l7.4 4.4" />
+    </>
+  ),
+  trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
 };
 
-/** Same-size line icons for small toolbar buttons (text glyphs render at uneven sizes). */
-export function ToolIcon({ name }: { name: keyof typeof TOOL_PATHS }) {
+/** Same-size line icons for buttons (text glyphs and emoji render at uneven sizes). */
+export function ToolIcon({ name }: { name: keyof typeof TOOL_ICONS }) {
   return (
     <svg className="tool-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d={TOOL_PATHS[name]} />
+      {TOOL_ICONS[name]}
     </svg>
   );
 }
