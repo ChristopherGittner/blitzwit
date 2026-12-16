@@ -30,6 +30,16 @@ export type Login = { token: string; user: User };
 /** Verify/reset links sign you in, unless the account still waits for an admin. */
 export type MaybeLogin = Login | { awaitingApproval: true } | { ok: true };
 
+let publicBase: Promise<string> | undefined;
+/** Base for links shown to players (join URL, QR codes): the configured public address, else this page's origin. */
+export function publicBaseUrl(): Promise<string> {
+  publicBase ??= api
+    .config()
+    .then((c) => c.publicUrl || window.location.origin)
+    .catch(() => window.location.origin);
+  return publicBase;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

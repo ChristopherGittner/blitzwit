@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_OPTIONS, MUSIC, TEAM_COUNT_MAX, type GameOptions, type MusicId, type QuizSummary } from '../../shared/types';
-import { api, connect, emitAck } from '../api';
-import QRCode from 'qrcode';
+import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio } from '../audio';
-import { LangSwitch, Logo, Modal } from '../components';
+import { LangSwitch, Logo, Modal, ZoomQr } from '../components';
 import { useI18n } from '../i18n';
 import { go } from '../App';
 import { UserMenu, useUser } from './Login';
@@ -283,9 +282,9 @@ function AssignDialog({ quiz, onClose }: { quiz: QuizSummary; onClose: () => voi
   const create = async () => {
     try {
       const res = await api.createChallenge(quiz.id, new Date(deadline).toISOString());
-      const url = `${window.location.origin}/#/c/${res.id}`;
+      const url = `${await publicBaseUrl()}/#/c/${res.id}`;
       setLink(url);
-      setQr(await QRCode.toDataURL(url, { margin: 1, width: 200, color: { dark: '#1B1D4D', light: '#FFFFFF' } }));
+      setQr(url);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -327,7 +326,7 @@ function AssignDialog({ quiz, onClose }: { quiz: QuizSummary; onClose: () => voi
               {copied ? t('assign.copied') : t('assign.copy')}
             </button>
           </div>
-          {qr && <img className="qr" src={qr} alt="" />}
+          {qr && <ZoomQr url={link} size={200} hint={t('host.qrZoom')} />}
         </div>
       )}
     </Modal>

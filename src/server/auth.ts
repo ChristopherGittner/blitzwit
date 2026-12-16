@@ -624,5 +624,5 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   );
   admin.get('/sso-callback-url', (req, res) => res.json({ url: baseUrl(req) + callbackPath }));
 
-  return { publicConfig, publicRoutes: pub, meRoutes: me, adminRoutes: admin, settings };
+  return { publicConfig, publicRoutes: pub, meRoutes: me, adminRoutes: admin, settings, publicUrl: trustedBase };
 }

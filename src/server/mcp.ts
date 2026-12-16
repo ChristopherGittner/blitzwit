@@ -215,7 +215,7 @@ function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: 
 }
 
 /** Stateless Streamable HTTP MCP endpoint. Auth: "Authorization: Bearer <API token>". */
-export function mcpHandler(store: Store, challenges: Challenges) {
+export function mcpHandler(store: Store, challenges: Challenges, publicUrl: () => string | undefined = () => undefined) {
   return async (req: Request, res: Response) => {
     const auth = req.header('authorization') ?? '';
     const user = store.userForToken(auth.replace(/^Bearer\s+/i, ''));
@@ -227,7 +227,7 @@ export function mcpHandler(store: Store, challenges: Challenges) {
       res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed' }, id: null });
       return;
     }
-    const baseUrl = process.env.PUBLIC_URL?.replace(/\/$/, '') ?? `${req.protocol}://${req.get('host')}`;
+    const baseUrl = publicUrl() ?? `${req.protocol}://${req.get('host')}`;
     const server = buildServer(user, store, challenges, baseUrl);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {

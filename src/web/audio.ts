@@ -33,6 +33,68 @@ interface TrackDef {
   hat: number[];
   /** Arpeggio on 16ths using chord tones. */
   arp?: boolean;
+  /**
+   * The full song: the 4-bar loop above is part "A"; extra parts make the loop ~30 s long
+   * instead of repeating every few seconds.
+   */
+  song?: Section[];
+}
+
+type Layer = 'kick' | 'snare' | 'hat' | 'bass' | 'lead' | 'arp' | 'stabs';
+
+interface Section {
+  /** Chords for this section (defaults to the track's chords). */
+  chords?: number[][];
+  /** Lead rows for this section (defaults to the track's lead). */
+  lead?: (number | null)[][];
+  /** Layers that stay silent in this section. */
+  mute?: Layer[];
+  /** Force the arpeggio on (true) or off (false). */
+  arp?: boolean;
+  /** Snare fill in the last bar. */
+  fill?: boolean;
+  /** Transpose the lead by semitones (e.g. 12 = an octave up). */
+  leadShift?: number;
+}
+
+/** One bar of the arranged song. */
+interface Bar {
+  chord: number[];
+  lead?: (number | null)[];
+  mute: Set<Layer>;
+  arp: boolean;
+  fill: boolean;
+}
+
+/**
+ * Generate an original melody from chord tones: `shape` holds indexes into the chord
+ * (0 = root, 1 = third, ...; 4 = octave), null = rest. Used for the extra song parts.
+ */
+function melody(chords: number[][], shapes: (number | null)[][], octave = 24): (number | null)[][] {
+  return chords.map(([root, ...ivs], bar) => {
+    const tones = [0, ...ivs, 12, 12 + (ivs[0] ?? 4), 12 + (ivs[1] ?? 7)];
+    return shapes[bar % shapes.length].map((i) => (i === null ? null : root + octave + tones[Math.min(i, tones.length - 1)]));
+  });
+}
+
+function arrange(def: TrackDef): Bar[] {
+  const parts: Section[] = def.song ?? [{}];
+  const bars: Bar[] = [];
+  for (const part of parts) {
+    const chords = part.chords ?? def.chords;
+    const lead = part.lead ?? def.lead;
+    chords.forEach((chord, i) => {
+      const row = lead[i % Math.max(lead.length, 1)];
+      bars.push({
+        chord,
+        lead: row && part.leadShift ? row.map((n) => (n === null ? null : n + part.leadShift!)) : row,
+        mute: new Set(part.mute ?? []),
+        arp: part.arp ?? !!def.arp,
+        fill: !!part.fill && i === chords.length - 1,
+      });
+    });
+  }
+  return bars;
 }
 
 // F major: F, Dm, Bb, C  (I - vi - IV - V)
@@ -142,6 +204,87 @@ const ARCADE: TrackDef = {
   arp: true,
 };
 
+// ---------- full songs (~30 s each) ----------
+
+// Shared rhythmic shapes for generated melodies (indexes into chord tones).
+const SHAPE_HOP: (number | null)[][] = [
+  [4, null, 2, null, 1, null, 2, 4, null, null, 5, null, 4, null, null, null],
+  [2, null, 1, null, 0, null, 1, 2, null, null, 4, null, 2, null, 1, null],
+];
+const SHAPE_CALL: (number | null)[][] = [
+  [0, null, 1, null, 2, null, 4, null, null, null, 2, null, null, null, null, null],
+  [5, null, 4, null, 2, null, 1, null, null, null, 0, null, 1, null, null, null],
+];
+const SHAPE_SING: (number | null)[][] = [
+  [null, null, 2, null, null, 1, null, null, 2, null, 4, null, null, null, null, null],
+  [null, null, 4, null, null, 2, null, null, 1, null, 0, null, null, null, null, null],
+];
+
+const LOBBY_B = [
+  [46, 0, 4, 7],
+  [48, 0, 4, 7],
+  [50, 0, 3, 7],
+  [48, 0, 4, 7],
+];
+LOBBY.song = [
+  {},
+  { lead: melody(LOBBY.chords, SHAPE_HOP), fill: true },
+  { chords: LOBBY_B, lead: melody(LOBBY_B, SHAPE_CALL), arp: true },
+  { mute: ['kick', 'snare'], lead: melody(LOBBY.chords, SHAPE_SING), fill: true },
+];
+
+const QUESTION_B = [
+  [53, 0, 4, 7],
+  [55, 0, 4, 7],
+  [57, 0, 3, 7],
+  [57, 0, 3, 7],
+];
+QUESTION.song = [
+  { mute: ['lead'] },
+  { lead: melody(QUESTION.chords, SHAPE_CALL, 12), fill: true },
+  { chords: QUESTION_B, lead: melody(QUESTION_B, SHAPE_HOP, 12) },
+  { mute: ['kick'], lead: melody(QUESTION.chords, SHAPE_SING, 24), fill: true },
+];
+
+const PODIUM_B = [
+  [53, 0, 4, 7],
+  [55, 0, 4, 7],
+  [52, 0, 3, 7],
+  [57, 0, 3, 7],
+];
+PODIUM.song = [
+  {},
+  { leadShift: 0, arp: true, fill: true },
+  { chords: PODIUM_B, lead: melody(PODIUM_B, SHAPE_HOP) },
+  { mute: ['kick'], lead: melody(PODIUM.chords, SHAPE_CALL), arp: true, fill: true },
+];
+
+const CHILL_B = [
+  [53, 0, 4, 7, 11],
+  [52, 0, 3, 7, 10],
+  [50, 0, 3, 7, 10],
+  [55, 0, 4, 7, 10],
+];
+CHILL.song = [
+  { mute: ['kick'] },
+  { fill: false },
+  { chords: CHILL_B, lead: melody(CHILL_B, SHAPE_SING) },
+];
+
+const ARCADE_B = [
+  [41, 0, 3, 7],
+  [44, 0, 4, 7],
+  [46, 0, 4, 7],
+  [43, 0, 4, 7],
+];
+ARCADE.song = [
+  {},
+  { leadShift: 12, fill: true },
+  { chords: ARCADE_B, lead: melody(ARCADE_B, SHAPE_HOP) },
+  { mute: ['kick', 'snare'], lead: melody(ARCADE.chords, SHAPE_CALL) },
+  { lead: melody(ARCADE_B, SHAPE_CALL), fill: true },
+];
+
 const LOBBY_STYLES: Record<string, TrackDef> = { bouncy: LOBBY, chill: CHILL, arcade: ARCADE };
 const TRACKS: Record<Track, TrackDef> = { lobby: LOBBY, question: QUESTION, podium: PODIUM };
 
@@ -242,30 +385,43 @@ class AudioEngine {
     while (this.nextTime < this.ctx.currentTime + 0.12) {
       this.scheduleStep(def, this.step, this.nextTime, stepDur);
       this.nextTime += stepDur;
-      this.step = (this.step + 1) % (16 * def.chords.length);
+      this.step = (this.step + 1) % (16 * this.barsFor(def).length);
     }
   }
 
+  private arranged = new Map<TrackDef, Bar[]>();
+  private barsFor(def: TrackDef): Bar[] {
+    let bars = this.arranged.get(def);
+    if (!bars) {
+      bars = arrange(def);
+      this.arranged.set(def, bars);
+    }
+    return bars;
+  }
+
   private scheduleStep(def: TrackDef, step: number, t: number, stepDur: number) {
-    const bar = Math.floor(step / 16);
+    const bars = this.barsFor(def);
+    const bar = bars[Math.floor(step / 16) % bars.length];
     const s = step % 16;
-    const [root, ...ivs] = def.chords[bar];
+    const [root, ...ivs] = bar.chord;
+    const on = (l: Layer) => !bar.mute.has(l);
     const bus = this.musicBus!;
-    if (def.kick.includes(s)) this.kick(t, bus, 0.9);
-    if (def.snare.includes(s)) this.snare(t, bus, 0.35);
-    if (def.hat.includes(s)) this.hat(t, bus, s % 4 === 2 ? 0.18 : 0.1);
+    if (on('kick') && def.kick.includes(s)) this.kick(t, bus, 0.9);
+    const fillHit = bar.fill && s >= 12;
+    if (on('snare') && (def.snare.includes(s) || fillHit)) this.snare(t, bus, fillHit ? 0.2 + (s - 12) * 0.06 : 0.35);
+    if (on('hat') && def.hat.includes(s)) this.hat(t, bus, s % 4 === 2 ? 0.18 : 0.1);
     const b = def.bass[s];
-    if (b !== null && b !== undefined) this.tone(midi(root - 12 + b), t, stepDur * 1.6, 'sawtooth', 0.22, bus, 500);
+    if (on('bass') && b !== null && b !== undefined) this.tone(midi(root - 12 + b), t, stepDur * 1.6, 'sawtooth', 0.22, bus, 500);
     // Chord stabs on the off-beats.
-    if (s === 2 || s === 10) {
+    if (on('stabs') && (s === 2 || s === 10)) {
       for (const iv of ivs) this.tone(midi(root + 12 + iv), t, stepDur * 1.2, 'triangle', 0.07, bus, 2500);
     }
-    if (def.arp) {
+    if (on('arp') && bar.arp) {
       const tones = [0, ...ivs, 12];
       const note = root + 12 + tones[s % tones.length];
       this.tone(midi(note), t, stepDur * 0.9, 'square', 0.05, bus, 3000);
     }
-    const lead = def.lead[bar]?.[s];
+    const lead = on('lead') ? bar.lead?.[s] : undefined;
     if (lead) this.tone(midi(lead), t, stepDur * 1.8, def.leadWave, 0.07, bus, 3500, true);
   }
 

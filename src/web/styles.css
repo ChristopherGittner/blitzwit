@@ -960,3 +960,11 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .sso-box { border: 2px dashed rgba(31, 27, 58, .3); border-radius: 14px; padding: 14px; width: 100%; box-sizing: border-box; }
 .switch-row.disabled { opacity: .5; }
 .input.grow { flex: 1; min-width: 180px; }
+
+/* ---------- zoomable QR ---------- */
+.qr-button { position: relative; padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; border-radius: 12px; }
+.qr-button:focus-visible { outline: 4px solid var(--sun, #ffd23f); outline-offset: 3px; }
+.qr-zoom-badge { position: absolute; right: -8px; bottom: -8px; width: 30px; height: 30px; border-radius: 50%; background: var(--sun, #ffd23f); color: #1b1d4d; border: 3px solid #1b1d4d; font-size: 16px; line-height: 24px; text-align: center; font-weight: 700; }
+.qr-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 14, 40, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; cursor: zoom-out; padding: 2vmin; }
+.qr-big { width: min(82vmin, 900px); height: auto; border-radius: 24px; border: 6px solid #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); image-rendering: pixelated; }
+.qr-caption { color: #fff; font-size: clamp(1.4rem, 4vmin, 3rem); font-weight: 700; letter-spacing: 0.04em; text-align: center; }

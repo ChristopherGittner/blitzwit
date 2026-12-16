@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ChallengeSummary, Report, ReportSummary } from '../../shared/types';
 import { api } from '../api';
-import { LangSwitch, Logo } from '../components';
+import { LangSwitch, Logo, usePublicBase } from '../components';
 import { useI18n } from '../i18n';
 
 function Head() {
@@ -158,6 +158,7 @@ export function ReportDetail({ id }: { id: string }) {
 
 export function Challenges() {
   const { t, lang } = useI18n();
+  const base = usePublicBase();
   const [list, setList] = useState<ChallengeSummary[]>();
   const load = () => api.challenges().then(setList);
   useEffect(() => {
@@ -174,7 +175,7 @@ export function Challenges() {
       ) : (
         <div className="stack">
           {list.map((c) => {
-            const link = `${window.location.origin}/#/c/${c.id}`;
+            const link = `${base}/#/c/${c.id}`;
             return (
               <div key={c.id} className="card report-row">
                 <a href={`#/reports/${c.id}`}>

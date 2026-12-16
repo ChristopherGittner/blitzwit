@@ -512,6 +512,8 @@ export interface AppConfig {
   needsSetup: boolean;
   version: string;
   auth: PublicAuthConfig;
+  /** The configured public address (PUBLIC_URL or admin setting); join links and QR codes use it. */
+  publicUrl?: string;
 }
 
 /** Acks used by socket events. */

@@ -3,12 +3,13 @@ import { startRegistration } from '@simplewebauthn/browser';
 import type { ApiTokenInfo, AppConfig, IdentityInfo, PasskeyInfo } from '../../shared/types';
 import { queryParam } from '../App';
 import { api, session } from '../api';
-import { LangSwitch, Logo } from '../components';
+import { LangSwitch, Logo, usePublicBase } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
 
 export function Account() {
   const { t, lang } = useI18n();
+  const base = usePublicBase();
   const { user, setUser } = useUser();
   const [displayName, setDisplayName] = useState(user.displayName);
   const [email, setEmail] = useState(user.email ?? '');
@@ -77,7 +78,7 @@ export function Account() {
     }
   };
 
-  const mcpUrl = `${window.location.origin}/mcp`;
+  const mcpUrl = `${base}/mcp`;
   const config = JSON.stringify(
     { mcpServers: { blitzwit: { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${newToken || 'bw_…'}` } } } },
     null,

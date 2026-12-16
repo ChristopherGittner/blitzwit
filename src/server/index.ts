@@ -29,7 +29,7 @@ import * as V from './schemas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data');
-const VERSION = process.env.npm_package_version ?? '0.3.0';
+const VERSION = process.env.npm_package_version ?? '0.3.1';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // dist/server/server/index.js -> dist/web
 const WEB_DIR = process.env.WEB_DIR ?? path.resolve(here, '../../web');
@@ -136,7 +136,7 @@ app.use((_req, res, next) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig() };
+  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl() };
   res.json(cfg);
 });
 
@@ -474,7 +474,7 @@ app.use('/api', api);
 // --- MCP for AI agents ---
 
 app.all('/mcp', express.json({ limit: '2mb' }), (req, res, next) => {
-  mcpHandler(store, challenges)(req, res).catch(next);
+  mcpHandler(store, challenges, auth.publicUrl)(req, res).catch(next);
 });
 
 app.use(

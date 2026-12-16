@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import QRCode from 'qrcode';
 import { isScored, type HostView, type LeaderEntry, type PublicQuestion, type RevealData, type TeamEntry } from '../../shared/types';
-import { connect, emitAck } from '../api';
+import { connect, emitAck, publicBaseUrl } from '../api';
 import { audio, type Track } from '../audio';
 import {
   choiceLabel,
@@ -13,6 +12,7 @@ import {
   npsColor,
   PinImage,
   QuestionMedia,
+  ZoomQr,
   Shape,
   SoundToggles,
   TEAM_COLORS,
@@ -203,11 +203,12 @@ function Lobby({
   error: string;
 }) {
   const { t } = useI18n();
-  const [qr, setQr] = useState('');
-  const joinUrl = `${window.location.origin}/#/play?pin=${view.pin}`;
+  const [base, setBase] = useState('');
   useEffect(() => {
-    QRCode.toDataURL(joinUrl, { margin: 1, width: 220, color: { dark: '#1B1D4D', light: '#FFFFFF' } }).then(setQr);
-  }, [joinUrl]);
+    void publicBaseUrl().then(setBase);
+  }, []);
+  const joinUrl = `${base}/#/play?pin=${view.pin}`;
+  const host = base.replace(/^https?:\/\//, '');
   const chip = (p: HostView['players'][number], i: number) => (
     <button
       key={p.id}
@@ -225,13 +226,23 @@ function Lobby({
       <div className="join-box card pop-in">
         <div>
           <div className="muted">
-            {t('host.joinAt')} <strong>{window.location.host}</strong> {t('host.withPin')}
+            {t('host.joinAt')} <strong>{host}</strong> {t('host.withPin')}
           </div>
           <div className="big-pin">
             {view.pin.slice(0, 3)} {view.pin.slice(3)}
           </div>
         </div>
-        {qr && <img className="qr" src={qr} alt="" />}
+        {base && (
+          <ZoomQr
+            url={joinUrl}
+            hint={t('host.qrZoom')}
+            caption={
+              <>
+                <strong>{host}</strong> · PIN {view.pin.slice(0, 3)} {view.pin.slice(3)}
+              </>
+            }
+          />
+        )}
       </div>
       <div className="lobby-controls row space">
         <div className="count-badge">

@@ -1,11 +1,25 @@
-import { AVATARS, type PinArea, type PublicQuestion, type ThemeId } from '../shared/types';
-import { youtubeId } from '../shared/quiz';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { audio } from './audio';
-import { LANGS, useI18n } from './i18n';
+import {
+  AVATARS,
+  type PinArea,
+  type PublicQuestion,
+  type ThemeId,
+} from "../shared/types";
+import { youtubeId } from "../shared/quiz";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import QRCode from "qrcode";
+import { publicBaseUrl } from "./api";
+import { audio } from "./audio";
+import { LANGS, useI18n } from "./i18n";
 
 /** Original Blitzwit mark: a lightning bolt bursting out of a speech bubble. */
-export function Logo({ size = 48, withText = true }: { size?: number; withText?: boolean }) {
+export function Logo({
+  size = 48,
+  withText = true,
+}: {
+  size?: number;
+  withText?: boolean;
+}) {
   return (
     <span className="logo" style={{ fontSize: size * 0.62 }}>
       <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
@@ -16,7 +30,13 @@ export function Logo({ size = 48, withText = true }: { size?: number; withText?:
           strokeWidth="4"
           strokeLinejoin="round"
         />
-        <path d="M36 12 20 32h10l-4 14 16-20H32l4-14z" fill="#FF5E5B" stroke="#1B1D4D" strokeWidth="3" strokeLinejoin="round" />
+        <path
+          d="M36 12 20 32h10l-4 14 16-20H32l4-14z"
+          fill="#FF5E5B"
+          stroke="#1B1D4D"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
       </svg>
       {withText && (
         <span className="logo-text">
@@ -28,19 +48,54 @@ export function Logo({ size = 48, withText = true }: { size?: number; withText?:
 }
 
 /** Answer tiles: our own set of colors and shapes. */
-export const TILE_COLORS = ['#FF5E5B', '#00A8A8', '#FFB400', '#7A5CFA', '#3DB54A', '#FF7BAC'];
+export const TILE_COLORS = [
+  "#FF5E5B",
+  "#00A8A8",
+  "#FFB400",
+  "#7A5CFA",
+  "#3DB54A",
+  "#FF7BAC",
+];
 
 export function Shape({ index, size = 40 }: { index: number; size?: number }) {
   const s = index % 6;
-  const common = { fill: '#fff', stroke: 'rgba(0,0,0,.15)', strokeWidth: 2 };
+  const common = { fill: "#fff", stroke: "rgba(0,0,0,.15)", strokeWidth: 2 };
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" className="shape">
-      {s === 0 && <path d="M20 3l5 11 12 1.5-9 8 2.5 12L20 29.5 9.5 35.5 12 23.5l-9-8L15 14z" {...common} />}
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 40 40"
+      aria-hidden="true"
+      className="shape"
+    >
+      {s === 0 && (
+        <path
+          d="M20 3l5 11 12 1.5-9 8 2.5 12L20 29.5 9.5 35.5 12 23.5l-9-8L15 14z"
+          {...common}
+        />
+      )}
       {s === 1 && <path d="M23 2 8 22h10l-3 16 17-22H21z" {...common} />}
-      {s === 2 && <path d="M20 36s-15-9-15-20a8 8 0 0 1 15-4 8 8 0 0 1 15 4c0 11-15 20-15 20z" {...common} />}
-      {s === 3 && <path d="M20 3c6 9 12 15 12 22a12 12 0 0 1-24 0c0-7 6-13 12-22z" {...common} />}
-      {s === 4 && <path d="M7 33C7 15 18 6 35 5c-1 17-10 28-28 28zm0 0 14-14" {...common} />}
-      {s === 5 && <path d="M28 4a16 16 0 1 0 8 24A13 13 0 0 1 28 4z" {...common} />}
+      {s === 2 && (
+        <path
+          d="M20 36s-15-9-15-20a8 8 0 0 1 15-4 8 8 0 0 1 15 4c0 11-15 20-15 20z"
+          {...common}
+        />
+      )}
+      {s === 3 && (
+        <path
+          d="M20 3c6 9 12 15 12 22a12 12 0 0 1-24 0c0-7 6-13 12-22z"
+          {...common}
+        />
+      )}
+      {s === 4 && (
+        <path
+          d="M7 33C7 15 18 6 35 5c-1 17-10 28-28 28zm0 0 14-14"
+          {...common}
+        />
+      )}
+      {s === 5 && (
+        <path d="M28 4a16 16 0 1 0 8 24A13 13 0 0 1 28 4z" {...common} />
+      )}
     </svg>
   );
 }
@@ -50,7 +105,11 @@ export function LangSwitch() {
   return (
     <div className="lang-switch" role="group">
       {LANGS.map((l) => (
-        <button key={l} className={l === lang ? 'active' : ''} onClick={() => setLang(l)}>
+        <button
+          key={l}
+          className={l === lang ? "active" : ""}
+          onClick={() => setLang(l)}
+        >
           {l.toUpperCase()}
         </button>
       ))}
@@ -71,8 +130,8 @@ export function SoundToggles({ music = true }: { music?: boolean }) {
     <div className="sound-toggles">
       {music && (
         <button
-          className={`icon-btn ${a.musicOn ? '' : 'off'}`}
-          title={t('common.music')}
+          className={`icon-btn ${a.musicOn ? "" : "off"}`}
+          title={t("common.music")}
           onClick={() => {
             audio.unlock();
             a.setMusic(!a.musicOn);
@@ -82,8 +141,8 @@ export function SoundToggles({ music = true }: { music?: boolean }) {
         </button>
       )}
       <button
-        className={`icon-btn ${a.sfxOn ? '' : 'off'}`}
-        title={t('common.sound')}
+        className={`icon-btn ${a.sfxOn ? "" : "off"}`}
+        title={t("common.sound")}
         onClick={() => {
           audio.unlock();
           a.setSfx(!a.sfxOn);
@@ -106,7 +165,15 @@ export function Backdrop() {
   );
 }
 
-export function Countdown({ remainingMs, total, tickSound = false }: { remainingMs: number; total: number; tickSound?: boolean }) {
+export function Countdown({
+  remainingMs,
+  total,
+  tickSound = false,
+}: {
+  remainingMs: number;
+  total: number;
+  tickSound?: boolean;
+}) {
   const [now, setNow] = useState(() => Date.now());
   const endRef = useRef(Date.now() + remainingMs);
   useEffect(() => {
@@ -120,17 +187,25 @@ export function Countdown({ remainingMs, total, tickSound = false }: { remaining
   const left = Math.max(endRef.current - now, 0);
   const secs = Math.ceil(left / 1000);
   useEffect(() => {
-    if (tickSound && secs !== lastSec.current && secs <= 5 && secs > 0) audio.sfx('tick');
+    if (tickSound && secs !== lastSec.current && secs <= 5 && secs > 0)
+      audio.sfx("tick");
     lastSec.current = secs;
   }, [secs, tickSound]);
   const frac = total > 0 ? left / (total * 1000) : 0;
   const r = 34;
   const c = 2 * Math.PI * r;
   return (
-    <div className={`countdown ${secs <= 5 ? 'urgent' : ''}`}>
+    <div className={`countdown ${secs <= 5 ? "urgent" : ""}`}>
       <svg viewBox="0 0 80 80">
         <circle cx="40" cy="40" r={r} className="track" />
-        <circle cx="40" cy="40" r={r} className="bar" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
+        <circle
+          cx="40"
+          cy="40"
+          r={r}
+          className="bar"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - frac)}
+        />
       </svg>
       <span key={secs}>{secs}</span>
     </div>
@@ -143,14 +218,14 @@ export function Confetti({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) return;
     const canvas = ref.current!;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext("2d")!;
     let raf = 0;
     const resize = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
     };
     resize();
-    window.addEventListener('resize', resize);
+    window.addEventListener("resize", resize);
     const parts = Array.from({ length: 220 }, () => ({
       x: Math.random() * canvas.width,
       y: -Math.random() * canvas.height,
@@ -184,14 +259,20 @@ export function Confetti({ active }: { active: boolean }) {
     loop();
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener("resize", resize);
     };
   }, [active]);
   if (!active) return null;
   return <canvas ref={ref} className="confetti" />;
 }
 
-export function Modal({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+export function Modal({
+  children,
+  onClose,
+}: {
+  children: ReactNode;
+  onClose: () => void;
+}) {
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal card pop-in" onClick={(e) => e.stopPropagation()}>
@@ -201,40 +282,68 @@ export function Modal({ children, onClose }: { children: ReactNode; onClose: () 
   );
 }
 
-export function choiceLabel(text: string, type: string, t: (k: string) => string): string {
-  if (type === 'truefalse') return text === 'true' ? t('common.true') : text === 'false' ? t('common.false') : text;
+export function choiceLabel(
+  text: string,
+  type: string,
+  t: (k: string) => string,
+): string {
+  if (type === "truefalse")
+    return text === "true"
+      ? t("common.true")
+      : text === "false"
+        ? t("common.false")
+        : text;
   return text;
 }
 
 // ---------- premium building blocks ----------
 
-
 /** Apply a quiz theme to the page while mounted. */
 export function useTheme(theme: ThemeId | undefined) {
   useEffect(() => {
-    const cls = `theme-${theme ?? 'lagoon'}`;
+    const cls = `theme-${theme ?? "lagoon"}`;
     document.body.classList.add(cls);
     return () => document.body.classList.remove(cls);
   }, [theme]);
 }
 
-export const TEAM_COLORS = ['#FFB400', '#00A8A8', '#7A5CFA', '#FF5E5B'];
-export const TEAM_ICONS = ['⚡', '🌊', '☄️', '🦊'];
+export const TEAM_COLORS = ["#FFB400", "#00A8A8", "#7A5CFA", "#FF5E5B"];
+export const TEAM_ICONS = ["⚡", "🌊", "☄️", "🦊"];
 
-export function TeamBadge({ team, big = false }: { team: number; big?: boolean }) {
+export function TeamBadge({
+  team,
+  big = false,
+}: {
+  team: number;
+  big?: boolean;
+}) {
   const { t } = useI18n();
   return (
-    <span className={`team-badge ${big ? 'big' : ''}`} style={{ background: TEAM_COLORS[team] }}>
+    <span
+      className={`team-badge ${big ? "big" : ""}`}
+      style={{ background: TEAM_COLORS[team] }}
+    >
       {TEAM_ICONS[team]} {t(`team.${team}`)}
     </span>
   );
 }
 
-export function AvatarPicker({ value, onChange }: { value: string; onChange: (a: string) => void }) {
+export function AvatarPicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (a: string) => void;
+}) {
   return (
     <div className="avatar-grid">
       {AVATARS.map((a) => (
-        <button type="button" key={a} className={`avatar-btn ${a === value ? 'active' : ''}`} onClick={() => onChange(a)}>
+        <button
+          type="button"
+          key={a}
+          className={`avatar-btn ${a === value ? "active" : ""}`}
+          onClick={() => onChange(a)}
+        >
           {a}
         </button>
       ))}
@@ -268,7 +377,11 @@ export function PinImage({
     });
   };
   return (
-    <div ref={ref} className={`pin-image ${pick ? 'pickable' : ''}`} onClick={click}>
+    <div
+      ref={ref}
+      className={`pin-image ${pick ? "pickable" : ""}`}
+      onClick={click}
+    >
       <img src={src} alt="" draggable={false} />
       {area && (
         <span
@@ -284,16 +397,31 @@ export function PinImage({
       {points?.map((p, i) => (
         <span
           key={i}
-          className={`pin-dot pop-in ${p.correct === undefined ? '' : p.correct ? 'ok' : 'bad'}`}
-          style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, animationDelay: `${Math.min(i * 25, 1500)}ms` }}
+          className={`pin-dot pop-in ${p.correct === undefined ? "" : p.correct ? "ok" : "bad"}`}
+          style={{
+            left: `${p.x * 100}%`,
+            top: `${p.y * 100}%`,
+            animationDelay: `${Math.min(i * 25, 1500)}ms`,
+          }}
         />
       ))}
-      {mine && <span className="pin-marker bounce" style={{ left: `${mine.x * 100}%`, top: `${mine.y * 100}%` }}>📍</span>}
+      {mine && (
+        <span
+          className="pin-marker bounce"
+          style={{ left: `${mine.x * 100}%`, top: `${mine.y * 100}%` }}
+        >
+          📍
+        </span>
+      )}
     </div>
   );
 }
 
-export function WordCloud({ words }: { words: { text: string; count: number }[] }) {
+export function WordCloud({
+  words,
+}: {
+  words: { text: string; count: number }[];
+}) {
   const max = Math.max(1, ...words.map((w) => w.count));
   // Put the biggest words in the middle.
   const arranged: typeof words = [];
@@ -318,14 +446,28 @@ export function WordCloud({ words }: { words: { text: string; count: number }[] 
   );
 }
 
-export function ValueBars({ counts, labels, colors }: { counts: number[]; labels: string[]; colors?: string[] }) {
+export function ValueBars({
+  counts,
+  labels,
+  colors,
+}: {
+  counts: number[];
+  labels: string[];
+  colors?: string[];
+}) {
   const max = Math.max(1, ...counts);
   return (
     <div className="value-bars">
       {counts.map((n, i) => (
         <div key={i} className="vbar-col">
           <span className="bar-count">{n}</span>
-          <div className="vbar" style={{ height: `${(n / max) * 100}%`, background: colors?.[i] ?? TILE_COLORS[i % TILE_COLORS.length] }} />
+          <div
+            className="vbar"
+            style={{
+              height: `${(n / max) * 100}%`,
+              background: colors?.[i] ?? TILE_COLORS[i % TILE_COLORS.length],
+            }}
+          />
           <span className="vbar-label">{labels[i]}</span>
         </div>
       ))}
@@ -333,15 +475,29 @@ export function ValueBars({ counts, labels, colors }: { counts: number[]; labels
   );
 }
 
-export const npsColor = (v: number) => (v <= 6 ? '#FF5E5B' : v <= 8 ? '#FFB400' : '#3DB54A');
+export const npsColor = (v: number) =>
+  v <= 6 ? "#FF5E5B" : v <= 8 ? "#FFB400" : "#3DB54A";
 
 /** Question media: video, or image with optional slow reveal over the question time. */
-export function QuestionMedia({ q, playing, revealMs }: { q: PublicQuestion; playing: boolean; revealMs?: number }) {
+export function QuestionMedia({
+  q,
+  playing,
+  revealMs,
+}: {
+  q: PublicQuestion;
+  playing: boolean;
+  revealMs?: number;
+}) {
   if (q.video && playing) {
     const id = youtubeId(q.video.url);
     if (id) {
-      const params = new URLSearchParams({ autoplay: '1', rel: '0', modestbranding: '1', start: String(q.video.start) });
-      if (q.video.end > q.video.start) params.set('end', String(q.video.end));
+      const params = new URLSearchParams({
+        autoplay: "1",
+        rel: "0",
+        modestbranding: "1",
+        start: String(q.video.start),
+      });
+      if (q.video.end > q.video.start) params.set("end", String(q.video.end));
       return (
         <iframe
           className="q-video"
@@ -352,17 +508,96 @@ export function QuestionMedia({ q, playing, revealMs }: { q: PublicQuestion; pla
         />
       );
     }
-    const end = q.video.end > q.video.start ? `,${q.video.end}` : '';
-    return <video className="q-video" src={`${q.video.url}#t=${q.video.start}${end}`} autoPlay controls playsInline />;
+    const end = q.video.end > q.video.start ? `,${q.video.end}` : "";
+    return (
+      <video
+        className="q-video"
+        src={`${q.video.url}#t=${q.video.start}${end}`}
+        autoPlay
+        controls
+        playsInline
+      />
+    );
   }
   if (!q.image) return null;
-  const reveal = q.imageEffect === 'reveal' && revealMs !== undefined;
+  const reveal = q.imageEffect === "reveal" && revealMs !== undefined;
   return (
     <img
       src={q.image}
       alt=""
-      className={`q-image zoom-in ${reveal ? 'reveal-effect' : ''}`}
+      className={`q-image zoom-in ${reveal ? "reveal-effect" : ""}`}
       style={reveal ? { animationDuration: `0.6s, ${revealMs}ms` } : undefined}
     />
   );
+}
+
+/**
+ * A QR code that opens big on tap/click (easier to scan from the back of a room).
+ * Click again, press Esc or tap anywhere to close.
+ */
+export function ZoomQr({
+  url,
+  size = 220,
+  caption,
+  hint,
+}: {
+  url: string;
+  size?: number;
+  caption?: ReactNode;
+  hint?: string;
+}) {
+  const [small, setSmall] = useState("");
+  const [big, setBig] = useState("");
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const colors = { dark: "#1B1D4D", light: "#FFFFFF" };
+    void QRCode.toDataURL(url, { margin: 1, width: size, color: colors }).then(
+      setSmall,
+    );
+    void QRCode.toDataURL(url, { margin: 2, width: 1000, color: colors }).then(
+      setBig,
+    );
+  }, [url, size]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  if (!small) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="qr-button"
+        title={hint}
+        aria-label={hint}
+        onClick={() => setOpen(true)}
+      >
+        <img className="qr" src={small} alt="" />
+        <span className="qr-zoom-badge">⤢</span>
+      </button>
+      {open &&
+        createPortal(
+          <div
+            className="qr-overlay"
+            role="dialog"
+            onClick={() => setOpen(false)}
+          >
+            <img className="qr-big pop-in" src={big || small} alt="" />
+            {caption && <div className="qr-caption">{caption}</div>}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** Public base URL (admin setting or PUBLIC_URL), falling back to the browser's address. */
+export function usePublicBase(): string {
+  const [base, setBase] = useState(window.location.origin);
+  useEffect(() => {
+    publicBaseUrl().then(setBase);
+  }, []);
+  return base;
 }
