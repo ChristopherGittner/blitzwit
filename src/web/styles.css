@@ -977,3 +977,7 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .tool-icon { display: inline-block; vertical-align: -4px; flex: none; }
 .btn-danger .tool-icon { color: #c62f3a; }
+
+.host-footer { display: flex; justify-content: center; padding: 28px 0 8px; }
+.coffee-link { color: inherit; opacity: 0.75; font-weight: 600; text-decoration: none; padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
+.coffee-link:hover { opacity: 1; background: rgba(255, 255, 255, 0.22); }

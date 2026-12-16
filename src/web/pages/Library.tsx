@@ -4,6 +4,9 @@ import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio } from '../audio';
 import { LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
+
+/** Support link, shown only to signed-in hosts (never on player screens). */
+const COFFEE_URL = 'https://buymeacoffee.com/christophergittner';
 import { go } from '../App';
 import { UserMenu, useUser } from './Login';
 
@@ -163,6 +166,11 @@ export function Library() {
       )}
       {hosting && <HostOptions quiz={hosting} onClose={() => setHosting(undefined)} />}
       {assigning && <AssignDialog quiz={assigning} onClose={() => setAssigning(undefined)} />}
+      <footer className="host-footer">
+        <a className="coffee-link" href={COFFEE_URL} target="_blank" rel="noopener noreferrer">
+          ☕ {t('lib.coffee')}
+        </a>
+      </footer>
     </div>
   );
 }

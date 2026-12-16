@@ -193,6 +193,11 @@ name. That check is not legal advice: before a public launch, search the
 [EUIPO / TMview](https://www.tmdn.org/tmview/) and [USPTO](https://tmsearch.uspto.gov/)
 databases (classes 9 and 41) or ask a trademark lawyer.
 
+## Support
+
+If Blitzwit is useful to you, you can [buy me a coffee ☕](https://buymeacoffee.com/christophergittner).
+Signed-in hosts also see this link at the bottom of their quiz library; players never do.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party components are listed in
