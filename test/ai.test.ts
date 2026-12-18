@@ -155,3 +155,12 @@ test('Anthropic: structured output request with refusal fallback', async () => {
     srv.close();
   }
 });
+
+test('AI_GENERATOR=off locks the generator', async () => {
+  const store = await mkStore();
+  createAi(store).save({ provider: 'anthropic', model: '', baseUrl: '', apiKey: 'sk-x' });
+  const ai = createAi(store, { AI_GENERATOR: 'off' });
+  assert.equal(ai.ready(), false);
+  assert.equal(ai.masked().locked, true);
+  assert.throws(() => ai.save({ provider: 'anthropic', model: '', baseUrl: '', apiKey: 'k' }), /ai\.err\.locked/);
+});

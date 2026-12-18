@@ -78,6 +78,7 @@ under **Users**. Players never need an account.
 | `MAX_GAMES`      | `200`   | Live games at the same time (each host can run 5). |
 | `MAX_SOCKETS_PER_IP` | `100` | Open realtime connections per client IP. Raise it if a whole school shares one IP. |
 | `MAX_SOUNDTRACK_MB` | `25` | Largest music file an admin can upload (Settings → Music). Files live in `DATA_DIR/music`. |
+| `AI_GENERATOR` | – | `off` turns the built-in AI generator off for good: the server never contacts an AI provider and admins can't turn it on. The MCP endpoint keeps working. |
 
 ### Data and backups
 
@@ -176,6 +177,23 @@ location / {
 
 See [SECURITY.md](SECURITY.md) for the deployment checklist (HTTPS, reverse proxy, backups)
 and how to report vulnerabilities.
+
+## Running a public server
+
+If strangers will use your instance, Settings has what you need on the app side:
+
+- **Legal pages**: imprint, privacy policy and terms of use, in English and German. Every screen
+  links to the pages that have text, including the player join page.
+- **Data retention**: game reports (player nicknames and answers) and finished challenges are
+  deleted after the number of days you set.
+- **Account deletion**: hosts can delete their own account and everything it owns under Account.
+- **Content reports**: players can report a quiz from the join page, the lobby, the podium and
+  challenges. Admins see the reports in Settings and can open or delete the quiz.
+- **No external AI calls**: set `AI_GENERATOR=off` if you don't want the server to send quiz
+  topics or texts to an AI provider.
+
+Blitzwit uses no tracking, cookies or third-party fonts or CDNs. It stores the login token in the
+browser's local storage. You still have to write the legal texts yourself. This is not legal advice.
 
 ## Development
 

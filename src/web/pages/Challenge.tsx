@@ -3,6 +3,7 @@ import { AVATARS, type ChallengeFeedback, type ChallengeInfo, type ChallengeStep
 import { api, ApiError } from '../api';
 import { audio } from '../audio';
 import { AvatarPicker, Confetti, Countdown, LangSwitch, Logo, QuestionMedia, useTheme } from '../components';
+import { LegalFooter } from './Legal';
 import { useI18n } from '../i18n';
 import { AnswerForm } from './Play';
 
@@ -135,6 +136,7 @@ export function ChallengePlay({ id }: { id: string }) {
             </>
           )}
         </form>
+        <LegalFooter report={{ challenge: id }} />
       </div>
     );
   }
@@ -153,6 +155,7 @@ export function ChallengePlay({ id }: { id: string }) {
             <p>
               {t('play.yourScore')}: <strong>{step.score.toLocaleString()}</strong> · {step.playerCount} {t('host.players')}
             </p>
+            <LegalFooter report={{ challenge: id }} />
           </div>
         </main>
       </div>

@@ -18,6 +18,7 @@ import {
   TILE_COLORS,
   useTheme,
 } from '../components';
+import { LegalFooter } from './Legal';
 import { useI18n } from '../i18n';
 import { go, queryParam } from '../App';
 
@@ -182,6 +183,7 @@ export function Play() {
         ) : (
           <p className="pulse">{t('common.loading')}</p>
         )}
+        <LegalFooter report={check ? { pin } : undefined} />
       </div>
     );
   }
@@ -200,6 +202,7 @@ export function Play() {
       {!connected && <div className="banner">{t('play.reconnecting')}</div>}
       <main className="player-main">
         <PlayerPhase view={view} socket={socketRef.current!} />
+        {(view.phase === 'lobby' || view.phase === 'podium') && <LegalFooter report={{ pin: view.pin }} />}
       </main>
       <footer className="player-foot">
         <span className="name">

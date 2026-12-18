@@ -9,6 +9,7 @@ import type {
   Soundtrack,
   SoundtrackSlot,
   ApiTokenInfo,
+  ContentReport,
   Challenge,
   Quiz,
   QuizSummary,
@@ -206,6 +207,15 @@ export class Store {
         created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS content_reports (
+        id TEXT PRIMARY KEY,
+        quiz_id TEXT NOT NULL,
+        source TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        details TEXT NOT NULL,
+        contact TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
       CREATE INDEX IF NOT EXISTS quizzes_owner ON quizzes(owner_id);
       CREATE INDEX IF NOT EXISTS reports_owner ON reports(owner_id);
       CREATE INDEX IF NOT EXISTS challenges_owner ON challenges(owner_id);
@@ -392,6 +402,25 @@ export class Store {
     this.tx(() => {
       for (const table of ['quizzes', 'reports', 'challenges']) {
         this.db.prepare(`UPDATE ${table} SET owner_id = ? WHERE owner_id = ?`).run(transferTo, id);
+      }
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    });
+  }
+
+  /**
+   * A user deletes their own account: their quizzes, reports, challenges and saved questions go too
+   * (unlike deleteUser, which hands them to an admin). Sessions, tokens, passkeys and logins cascade.
+   */
+  eraseUser(id: string): void {
+    const u = this.getUser(id);
+    if (!u) return;
+    if (u.role === 'admin' && this.activeAdminCount() <= 1) throw new StoreError('error.lastAdmin');
+    this.tx(() => {
+      for (const table of ['quizzes', 'reports', 'challenges', 'bank']) {
+        this.db.prepare(`DELETE FROM ${table} WHERE owner_id = ?`).run(id);
+      }
+      for (const table of ['sessions', 'api_tokens', 'passkeys', 'identities', 'email_tokens']) {
+        this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
       }
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
     });
@@ -624,6 +653,49 @@ export class Store {
         questionCount: r.questions.length,
       };
     });
+  }
+
+  /** Retention: drop reports played before `cutoff` and challenges whose deadline passed before it. */
+  purgeOlderThan(cutoff: string): { reports: number; challenges: number } {
+    const reports = Number(this.db.prepare('DELETE FROM reports WHERE played_at < ?').run(cutoff).changes);
+    const challenges = Number(
+      this.db.prepare(`DELETE FROM challenges WHERE created_at < ? AND COALESCE(json_extract(data, '$.deadline'), created_at) < ?`).run(cutoff, cutoff).changes,
+    );
+    return { reports, challenges };
+  }
+
+  // ---------- content reports ----------
+
+  addContentReport(r: Omit<ContentReport, 'id' | 'createdAt' | 'quizTitle' | 'ownerName'>): void {
+    const count = (this.db.prepare('SELECT COUNT(*) AS n FROM content_reports').get() as { n: number }).n;
+    if (count >= 5000) throw new StoreError('error.tooManyTries');
+    this.db
+      .prepare('INSERT INTO content_reports (id, quiz_id, source, reason, details, contact, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(randomId(12), r.quizId, r.source, r.reason, r.details, r.contact, new Date().toISOString());
+  }
+
+  listContentReports(): ContentReport[] {
+    const rows = this.db
+      .prepare(
+        `SELECT r.*, q.title AS quiz_title, u.display_name AS owner_name FROM content_reports r
+         LEFT JOIN quizzes q ON q.id = r.quiz_id LEFT JOIN users u ON u.id = q.owner_id ORDER BY r.created_at DESC`,
+      )
+      .all() as Record<string, string | null>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      quizId: String(r.quiz_id),
+      quizTitle: r.quiz_title ?? '',
+      ownerName: r.owner_name ?? '',
+      source: r.source === 'challenge' ? 'challenge' : 'live',
+      reason: r.reason as ContentReport['reason'],
+      details: r.details ?? '',
+      contact: r.contact ?? '',
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  deleteContentReport(id: string): void {
+    this.db.prepare('DELETE FROM content_reports WHERE id = ?').run(id);
   }
 
   // ---------- challenges ----------

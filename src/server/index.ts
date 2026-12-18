@@ -14,6 +14,10 @@ import {
   type SoundtrackSlot,
   TEAM_COUNT_MAX,
   type AppConfig,
+  type ContentReportReason,
+  type LegalPage,
+  type LegalSettings,
+  LEGAL_PAGES,
   type GameOptions,
   type MusicId,
   type Quiz,
@@ -101,6 +105,30 @@ const pinLimit = limiter(15, 60_000);
 const ipOf = (req: Request) => req.ip ?? 'unknown';
 const auth = createAuth(store, { limiter, ipOf });
 const ai = createAi(store);
+
+// --- running a public server: legal pages, retention ---
+
+const EMPTY_TEXT = { en: '', de: '' };
+const legalSettings = (): LegalSettings => {
+  const s = store.getSetting<Partial<LegalSettings>>('legal') ?? {};
+  return {
+    pages: Object.fromEntries(LEGAL_PAGES.map((p) => [p, { ...EMPTY_TEXT, ...(s.pages?.[p] ?? {}) }])) as LegalSettings['pages'],
+    reportDays: Number.isInteger(s.reportDays) ? Number(s.reportDays) : 0,
+  };
+};
+const legalPagesWithText = () => {
+  const s = legalSettings();
+  return LEGAL_PAGES.filter((p) => s.pages[p].en.trim() || s.pages[p].de.trim());
+};
+/** Deletes reports and finished challenges past the retention period (if one is set). */
+function purgeOldData() {
+  const days = legalSettings().reportDays;
+  if (!days) return;
+  const n = store.purgeOlderThan(new Date(Date.now() - days * 86_400_000).toISOString());
+  if (n.reports || n.challenges) console.log(`Retention: deleted ${n.reports} report(s) and ${n.challenges} challenge(s) older than ${days} days`);
+}
+purgeOldData();
+setInterval(purgeOldData, 3600_000).unref();
 /** AI calls cost money: per-user cap. */
 const aiLimit = limiter(20, 60 * 60_000);
 
@@ -143,7 +171,7 @@ app.use((_req, res, next) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready() };
+  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready(), legal: legalPagesWithText() };
   res.json(cfg);
 });
 
@@ -512,6 +540,23 @@ const playRoute =
     fn(req)
       .then((out) => res.json(out ?? { ok: true }))
       .catch(next);
+pub.get('/legal/:page', (req, res) => {
+  const page = String(req.params.page) as LegalPage;
+  if (!LEGAL_PAGES.includes(page)) return res.status(404).json({ error: 'error.notFound' });
+  res.json(legalSettings().pages[page]);
+});
+const contentReportLimit = limiter(5, 60 * 60_000);
+pub.post('/report', V.body(V.contentReportSchema), (req, res) => {
+  const ip = ipOf(req);
+  if (contentReportLimit.blocked(ip)) return res.status(429).json({ error: 'error.tooManyTries' });
+  contentReportLimit.hit(ip);
+  const b = req.body as { pin?: string; challenge?: string; reason: ContentReportReason; details: string; contact: string; website?: string };
+  if (b.website) return res.json({ ok: true }); // honeypot: pretend it worked
+  const quizId = b.pin ? games.get(b.pin)?.quiz.id : store.getChallenge(b.challenge!)?.quiz.id;
+  if (!quizId) return res.status(404).json({ error: 'report.gone' });
+  store.addContentReport({ quizId, source: b.pin ? 'live' : 'challenge', reason: b.reason, details: b.details.trim(), contact: b.contact.trim() });
+  res.json({ ok: true });
+});
 pub.get('/challenge/:id', playRoute((req) => challenges.info(String(req.params.id))));
 const joinLimit = limiter(30, 10 * 60_000);
 pub.post('/challenge/:id/join', (req, res, next) => {
@@ -619,6 +664,40 @@ api.delete(
     const file = store.deleteSoundtrack(String(req.params.id));
     if (!file) return res.status(404).json({ error: 'error.notFound' });
     await fs.rm(path.join(store.musicDir, path.basename(file)), { force: true });
+    res.status(204).end();
+  }),
+);
+
+// --- legal pages, content reports, account deletion ---
+
+api.get('/admin/legal', requireAdmin, wrap((_req, res) => res.json(legalSettings())));
+api.put(
+  '/admin/legal',
+  requireAdmin,
+  V.body(V.legalSettingsSchema),
+  wrap((req, res) => {
+    store.setSetting('legal', req.body);
+    purgeOldData();
+    res.json(legalSettings());
+  }),
+);
+api.get('/admin/content-reports', requireAdmin, wrap((_req, res) => res.json(store.listContentReports())));
+api.delete(
+  '/admin/content-reports/:id',
+  requireAdmin,
+  wrap((req, res) => {
+    store.deleteContentReport(String(req.params.id));
+    res.status(204).end();
+  }),
+);
+api.delete(
+  '/me',
+  V.body(V.deleteMeSchema),
+  wrap((req, res) => {
+    const u = req.user;
+    if (req.body.confirm.trim().toLowerCase() !== u.username.toLowerCase()) return res.status(400).json({ error: 'account.deleteConfirmWrong' });
+    if (u.hasPassword && !store.verifyLogin(u.username, String(req.body.password ?? ''))) return res.status(400).json({ error: 'login.wrong' });
+    store.eraseUser(u.id);
     res.status(204).end();
   }),
 );

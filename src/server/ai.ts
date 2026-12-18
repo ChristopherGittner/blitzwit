@@ -117,18 +117,21 @@ export function extractJson(text: string): unknown {
   }
 }
 
-export function createAi(store: Store) {
-  const settings = (): AiSettings => ({ ...OFF, ...(store.getSetting<AiSettings>('ai') ?? {}) });
+export function createAi(store: Store, env: NodeJS.ProcessEnv = process.env) {
+  /** AI_GENERATOR=off: the server never calls an AI provider, whatever is stored. MCP still works. */
+  const locked = String(env.AI_GENERATOR ?? '').toLowerCase() === 'off';
+  const settings = (): AiSettings => (locked ? OFF : { ...OFF, ...(store.getSetting<AiSettings>('ai') ?? {}) });
 
   const ready = (s = settings()) =>
     s.provider === 'anthropic' ? !!s.apiKey : s.provider === 'openai' ? !!s.baseUrl : false;
 
   const masked = (): AiSettings => {
     const s = settings();
-    return { ...s, apiKey: '', apiKeySet: !!s.apiKey };
+    return { ...s, apiKey: '', apiKeySet: !!s.apiKey, ...(locked ? { locked: true } : {}) };
   };
 
   const save = (input: Partial<AiSettings>): AiSettings => {
+    if (locked) throw new StoreError('ai.err.locked');
     const old = settings();
     const provider: AiProvider = input.provider === 'anthropic' || input.provider === 'openai' ? input.provider : 'off';
     const baseUrl = String(input.baseUrl ?? '').trim().replace(/\/+$/, '');

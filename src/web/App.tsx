@@ -14,6 +14,7 @@ import { Settings } from './pages/Settings';
 import { Account } from './pages/Account';
 import { Users } from './pages/Users';
 import { Bank } from './pages/Bank';
+import { LegalFooter, LegalView } from './pages/Legal';
 
 export function useRoute(): string[] {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -100,6 +101,9 @@ export function App() {
     case 'sso':
       page = <AuthLanding key={first} kind={first} />;
       break;
+    case 'legal':
+      page = <LegalView page={second ?? ''} />;
+      break;
     case 'settings':
       page = <RequireUser admin>{() => <Settings />}</RequireUser>;
       break;
@@ -113,6 +117,8 @@ export function App() {
     <I18nContext.Provider value={ctx}>
       <Backdrop />
       {page}
+      {/* Game screens show the links themselves, only where there's room (join, lobby, podium). */}
+      {!['edit', 'live', 'tv', 'play', 'c'].includes(first ?? '') && <LegalFooter />}
     </I18nContext.Provider>
   );
 }

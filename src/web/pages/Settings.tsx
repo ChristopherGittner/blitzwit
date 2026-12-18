@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SOUNDTRACK_SLOTS, type AiProvider, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
+import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { LangSwitch, Logo, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
@@ -273,6 +273,8 @@ export function Settings() {
         </button>
       </section>
 
+      <ContentReports />
+      <LegalSection />
       <AiSection />
       <Soundtracks />
     </div>
@@ -286,6 +288,131 @@ const AI_DEFAULTS: Record<Exclude<AiProvider, 'off'>, { model: string; baseUrl: 
   openai: { model: 'gpt-5', baseUrl: 'https://api.openai.com/v1' },
 };
 
+/** Complaints about quizzes sent by players. Shown only when there are some. */
+function ContentReports() {
+  const { t, lang } = useI18n();
+  const [list, setList] = useState<ContentReport[]>([]);
+  const load = () => api.contentReports().then(setList).catch(() => undefined);
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!list.length) return null;
+  const dismiss = async (r: ContentReport) => {
+    await api.deleteContentReport(r.id);
+    await load();
+  };
+  const removeQuiz = async (r: ContentReport) => {
+    if (!window.confirm(t('reports.deleteQuizConfirm', { title: r.quizTitle }))) return;
+    await api.deleteQuiz(r.quizId).catch(() => undefined);
+    for (const x of list.filter((x) => x.quizId === r.quizId)) await api.deleteContentReport(x.id);
+    await load();
+  };
+  return (
+    <section className="card stack left settings-section content-reports">
+      <h3>⚑ {t('reports.content')}</h3>
+      <p className="muted">{t('reports.contentIntro')}</p>
+      {list.map((r) => (
+        <div key={r.id} className="content-report">
+          <div>
+            <strong>{r.quizTitle || t('reports.quizGone')}</strong>
+            {r.ownerName && <span className="muted"> · {r.ownerName}</span>}
+            <span className="muted"> · {new Date(r.createdAt).toLocaleString(lang)}</span>
+          </div>
+          <div>
+            <span className="pill">{t(`report.reason.${r.reason}`)}</span> {r.details}
+          </div>
+          {r.contact && (
+            <div className="small">
+              {t('report.contact')}: {r.contact}
+            </div>
+          )}
+          <div className="row wrap">
+            {r.quizTitle && (
+              <a className="btn" href={`#/edit/${r.quizId}`}>
+                {t('reports.openQuiz')}
+              </a>
+            )}
+            {r.quizTitle && (
+              <button className="btn btn-danger" onClick={() => void removeQuiz(r)}>
+                <ToolIcon name="trash" /> {t('reports.deleteQuiz')}
+              </button>
+            )}
+            <button className="btn" onClick={() => void dismiss(r)}>
+              {t('reports.dismiss')}
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Imprint, privacy policy, terms and the retention period. */
+function LegalSection() {
+  const { t } = useI18n();
+  const [s, setS] = useState<LegalSettings>();
+  const [page, setPage] = useState<LegalPage>('imprint');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    api.legalSettings().then(setS).catch((e) => setMsg((e as Error).message));
+  }, []);
+  if (!s) return null;
+  const setText = (l: 'en' | 'de', v: string) => setS({ ...s, pages: { ...s.pages, [page]: { ...s.pages[page], [l]: v } } });
+  const save = async () => {
+    setMsg('');
+    try {
+      setS(await api.saveLegalSettings(s));
+      setMsg('settings.saved');
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  const missing = LEGAL_PAGES.filter((p) => p !== 'terms' && !s.pages[p].en.trim() && !s.pages[p].de.trim());
+  return (
+    <section className="card stack left settings-section">
+      <h3>⚖️ {t('settings.legal')}</h3>
+      <p className="muted">{t('settings.legalIntro')}</p>
+      {missing.length > 0 && <p className="warn-text">{t('settings.legalMissing', { pages: missing.map((p) => t(`legal.${p}`)).join(', ') })}</p>}
+      <div className="seg" role="tablist">
+        {LEGAL_PAGES.map((p) => (
+          <button key={p} role="tab" aria-selected={page === p} className={`seg-btn ${page === p ? 'on' : ''}`} onClick={() => setPage(p)}>
+            {t(`legal.${p}`)}
+          </button>
+        ))}
+      </div>
+      {(['en', 'de'] as const).map((l) => (
+        <label key={l} className="field">
+          {l === 'en' ? 'English' : 'Deutsch'}
+          <textarea className="input legal-input" maxLength={20000} value={s.pages[page][l]} onChange={(e) => setText(l, e.target.value)} />
+        </label>
+      ))}
+      <p className="muted small">{t('settings.legalFormat')}</p>
+      <label className="field-inline">
+        {t('settings.retention')}
+        <input
+          className="input input-num"
+          type="number"
+          min={0}
+          max={3650}
+          value={s.reportDays}
+          onChange={(e) => setS({ ...s, reportDays: Math.min(3650, Math.max(0, Math.round(Number(e.target.value) || 0))) })}
+        />
+        {t('settings.retentionDays')}
+      </label>
+      <p className="muted small">{t('settings.retentionHint')}</p>
+      <div className="row">
+        <button className="btn btn-primary" onClick={() => void save()}>
+          {t('common.save')}
+        </button>
+        <a className="btn" href={`#/legal/${page}`} target="_blank" rel="noreferrer">
+          {t('settings.legalPreview')}
+        </a>
+      </div>
+      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
+    </section>
+  );
+}
+
 /** Admin setup for the AI quiz generator. Saved on its own, like the music list. */
 function AiSection() {
   const { t } = useI18n();
@@ -298,6 +425,14 @@ function AiSection() {
     api.aiSettings().then(setS).catch((e) => setMsg((e as Error).message));
   }, []);
   if (!s) return null;
+  if (s.locked) {
+    return (
+      <section className="card stack left settings-section">
+        <h3>✨ {t('settings.ai')}</h3>
+        <p className="muted">{t('settings.aiLocked')}</p>
+      </section>
+    );
+  }
 
   const set = (patch: Partial<AiSettings>) => setS({ ...s, ...patch });
   const pick = (provider: AiProvider) => {

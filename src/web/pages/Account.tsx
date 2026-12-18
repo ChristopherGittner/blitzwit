@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { startRegistration } from '@simplewebauthn/browser';
 import type { ApiTokenInfo, AppConfig, IdentityInfo, PasskeyInfo } from '../../shared/types';
-import { queryParam } from '../App';
+import { go, queryParam } from '../App';
 import { api, session } from '../api';
 import { LangSwitch, Logo, usePublicBase, ToolIcon } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
@@ -214,6 +214,7 @@ export function Account() {
         <pre className="code-block">{config}</pre>
         <pre className="code-block">{`claude mcp add --transport http blitzwit ${mcpUrl} --header "Authorization: Bearer ${newToken || 'bw_…'}"`}</pre>
       </section>
+      <DeleteAccount />
     </div>
   );
 }
@@ -351,4 +352,61 @@ function guessDevice(): string {
   if (/Mac/.test(ua)) return 'Mac';
   if (/Windows/.test(ua)) return 'Windows';
   return 'Passkey';
+}
+
+/** Self-service account deletion (GDPR): removes the account and everything it owns. */
+function DeleteAccount() {
+  const { t } = useI18n();
+  const { user } = useUser();
+  const [open, setOpen] = useState(false);
+  const [confirmName, setConfirmName] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const del = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      await api.deleteMe(confirmName, user.hasPassword ? password : undefined);
+      session.clear();
+      go('/');
+      window.location.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  return (
+    <section className="card stack left danger-zone" style={{ marginTop: 16 }}>
+      <h3>🗑 {t('account.delete')}</h3>
+      <p className="muted">{t('account.deleteIntro')}</p>
+      {!open ? (
+        <div>
+          <button className="btn btn-danger" onClick={() => setOpen(true)}>
+            {t('account.delete')}
+          </button>
+        </div>
+      ) : (
+        <form className="stack left" onSubmit={del}>
+          <label className="field">
+            {t('account.deleteConfirm', { name: user.username })}
+            <input className="input" value={confirmName} autoComplete="off" onChange={(e) => setConfirmName(e.target.value)} />
+          </label>
+          {user.hasPassword && (
+            <label className="field">
+              {t('account.currentPassword')}
+              <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+          )}
+          {error && <p className="error">{t(error)}</p>}
+          <div className="row">
+            <button type="button" className="btn" onClick={() => setOpen(false)}>
+              {t('common.cancel')}
+            </button>
+            <button className="btn btn-danger" disabled={confirmName.trim().toLowerCase() !== user.username.toLowerCase() || (user.hasPassword && !password)}>
+              {t('account.deleteForever')}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
 }

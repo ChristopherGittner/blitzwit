@@ -663,6 +663,33 @@ export interface AppConfig {
   publicUrl?: string;
   /** An AI provider is set up, so hosts can generate quizzes. */
   ai?: boolean;
+  /** Legal pages that have text (shown as footer links). */
+  legal?: LegalPage[];
+}
+
+export type LegalPage = 'imprint' | 'privacy' | 'terms';
+export const LEGAL_PAGES: LegalPage[] = ['imprint', 'privacy', 'terms'];
+export type LegalText = { en: string; de: string };
+/** Admin settings for running a public server. */
+export interface LegalSettings {
+  pages: Record<LegalPage, LegalText>;
+  /** Delete game reports (and finished challenges) after this many days. 0 = keep forever. */
+  reportDays: number;
+}
+
+export type ContentReportReason = 'offensive' | 'illegal' | 'copyright' | 'personal' | 'wrong' | 'other';
+export const CONTENT_REPORT_REASONS: ContentReportReason[] = ['offensive', 'illegal', 'copyright', 'personal', 'wrong', 'other'];
+/** A complaint about a quiz, sent by anyone (players included). */
+export interface ContentReport {
+  id: string;
+  quizId: string;
+  quizTitle: string;
+  ownerName: string;
+  source: 'live' | 'challenge';
+  reason: ContentReportReason;
+  details: string;
+  contact: string;
+  createdAt: string;
 }
 
 export type AiProvider = 'off' | 'anthropic' | 'openai';
@@ -675,6 +702,8 @@ export interface AiSettings {
   baseUrl: string;
   apiKey: string;
   apiKeySet?: boolean;
+  /** Turned off for this server with AI_GENERATOR=off. */
+  locked?: boolean;
 }
 export type AiQuestionType = 'quiz' | 'truefalse' | 'order' | 'estimate' | 'typeanswer';
 export const AI_QUESTION_TYPES: AiQuestionType[] = ['quiz', 'truefalse', 'order', 'estimate', 'typeanswer'];

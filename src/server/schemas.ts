@@ -68,6 +68,22 @@ export const questionSchema = z.object({
 });
 
 export const bankAddSchema = z.object({ question: questionSchema, tags: z.array(s(40)).max(10).optional() });
+const legalText = z.object({ en: s(20000), de: s(20000) });
+export const legalSettingsSchema = z.object({
+  pages: z.object({ imprint: legalText, privacy: legalText, terms: legalText }),
+  reportDays: z.number().int().min(0).max(3650),
+});
+export const contentReportSchema = z
+  .object({
+    pin: z.string().regex(/^\d{4,8}$/).optional(),
+    challenge: z.string().regex(/^[A-Za-z0-9_-]{4,40}$/).optional(),
+    reason: z.enum(['offensive', 'illegal', 'copyright', 'personal', 'wrong', 'other']),
+    details: s(2000),
+    contact: s(200),
+    website: s(200).optional(),
+  })
+  .refine((v) => !!v.pin !== !!v.challenge, { message: 'pin or challenge' });
+export const deleteMeSchema = z.object({ password: s(200).optional(), confirm: s(60) });
 export const aiSettingsSchema = z.object({
   provider: z.enum(['off', 'anthropic', 'openai']),
   model: s(100),
