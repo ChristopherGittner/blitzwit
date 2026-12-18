@@ -418,11 +418,14 @@ export function PinImage({
         />
       ))}
       {mine && (
-        <span
-          className="pin-marker bounce"
-          style={{ left: `${mine.x * 100}%`, top: `${mine.y * 100}%` }}
-        >
-          📍
+        // The outer span puts the needle's tip exactly on the point; the bounce runs on the inner
+        // element, so its transform can't override the positioning one.
+        <span className="pin-marker" style={{ left: `${mine.x * 100}%`, top: `${mine.y * 100}%` }}>
+          <svg className="bounce-tip" viewBox="0 0 24 44" width="30" height="55" aria-hidden="true">
+            <line x1="12" y1="18" x2="12" y2="43.5" stroke="#5c5f7a" strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="12" cy="11" r="10" fill="#ff5a5f" stroke="#1b1d4d" strokeWidth="2" />
+            <circle cx="8.5" cy="7.5" r="3" fill="#fff" opacity="0.7" />
+          </svg>
         </span>
       )}
     </div>

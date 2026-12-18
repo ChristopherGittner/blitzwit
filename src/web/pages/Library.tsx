@@ -218,31 +218,39 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
       .catch(() => setTracks([]));
   }, []);
   const ofSlot = (slot: Soundtrack['slot']) => tracks.filter((x) => x.slot === slot);
-  // The preview stops itself after a few seconds. That timer must not outlive the dialog,
-  // or it would cut off the game's music right after "Start game".
-  const previewTimer = useRef<number>(undefined);
+  // A preview plays until the host stops it, picks another track, closes the dialog or starts the game.
+  // It must never outlive the dialog, or it would cut off the game's own music.
+  const [previewing, setPreviewing] = useState<Soundtrack['slot']>();
+  const previewingRef = useRef(false);
   const stopPreview = () => {
-    if (previewTimer.current === undefined) return;
-    window.clearTimeout(previewTimer.current);
-    previewTimer.current = undefined;
+    if (!previewingRef.current) return;
+    previewingRef.current = false;
+    setPreviewing(undefined);
     audio.play(null);
     audio.setCustom({});
   };
   useEffect(() => stopPreview, []);
   const preview = (value: string, slot: Soundtrack['slot']) => {
-    if (previewTimer.current !== undefined) window.clearTimeout(previewTimer.current);
     const url = tracks.find((x) => customMusic(x.id) === value)?.url;
     audio.unlock();
     audio.setCustom({ [slot]: url });
     if (slot === 'lobby' && !url) audio.setStyle(value);
     audio.play(null);
     audio.play(slot);
-    previewTimer.current = window.setTimeout(() => {
-      previewTimer.current = undefined;
-      audio.play(null);
-      audio.setCustom({});
-    }, 6000);
+    previewingRef.current = true;
+    setPreviewing(slot);
   };
+  const PreviewButton = ({ slot, value }: { slot: Soundtrack['slot']; value: string }) => (
+    <button
+      type="button"
+      className="btn btn-icon"
+      aria-label={t(previewing === slot ? 'host.musicStop' : 'host.musicPlay')}
+      title={t(previewing === slot ? 'host.musicStop' : 'host.musicPlay')}
+      onClick={() => (previewing === slot ? stopPreview() : preview(value, slot))}
+    >
+      {previewing === slot ? '■' : '▶'}
+    </button>
+  );
 
   const start = async () => {
     stopPreview();
@@ -322,6 +330,7 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
               </optgroup>
             )}
           </select>
+          <PreviewButton slot="lobby" value={opts.music} />
         </label>
         {(['question', 'podium'] as const).map(
           (slot) =>
@@ -344,6 +353,7 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
                     </option>
                   ))}
                 </select>
+                <PreviewButton slot={slot} value={slot === 'question' ? opts.questionMusic : opts.podiumMusic} />
               </label>
             ),
         )}
