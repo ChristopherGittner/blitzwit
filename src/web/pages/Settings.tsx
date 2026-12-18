@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
+import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
-import { LangSwitch, Logo, ToolIcon } from '../components';
+import { formatBytes, LangSwitch, Logo, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
 
@@ -275,6 +275,7 @@ export function Settings() {
 
       <ContentReports />
       <LegalSection />
+      <LimitsSection />
       <AiSection />
       <Soundtracks />
     </div>
@@ -343,6 +344,80 @@ function ContentReports() {
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+/** Storage quota, quiz limit and upload rate for hosts, plus what's on disk. */
+function LimitsSection() {
+  const { t } = useI18n();
+  const [l, setL] = useState<LimitSettings>();
+  const [disk, setDisk] = useState<{ db: number; uploads: number; music: number }>();
+  const [msg, setMsg] = useState('');
+  const [done, setDone] = useState('');
+  const loadDisk = () => api.adminStorage().then((s) => setDisk(s.disk)).catch(() => undefined);
+  useEffect(() => {
+    api.limits().then(setL).catch((e) => setMsg((e as Error).message));
+    void loadDisk();
+  }, []);
+  if (!l) return null;
+  const num = (k: keyof LimitSettings, label: string, unit: string) => (
+    <label className="field-inline" key={k}>
+      {t(label)}
+      <input
+        className="input input-num"
+        type="number"
+        min={0}
+        value={l[k]}
+        onChange={(e) => setL({ ...l, [k]: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+      />
+      {t(unit)}
+    </label>
+  );
+  const save = async () => {
+    setMsg('');
+    setDone('');
+    try {
+      setL(await api.saveLimits(l));
+      setMsg('settings.saved');
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  const cleanup = async () => {
+    setMsg('');
+    try {
+      const n = await api.cleanupStorage();
+      setMsg('settings.saved');
+      setDone(t('settings.cleanupDone', { files: n.files, size: formatBytes(n.bytes) }));
+      await loadDisk();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  return (
+    <section className="card stack left settings-section">
+      <h3>💾 {t('settings.limits')}</h3>
+      <p className="muted">{t('settings.limitsIntro')}</p>
+      {num('quotaMb', 'settings.quota', 'settings.mbPerHost')}
+      {num('maxQuizzes', 'settings.maxQuizzes', 'settings.perHost')}
+      {num('uploadsPerHour', 'settings.uploadRate', 'settings.perHour')}
+      <p className="muted small">{t('settings.limitsHint')}</p>
+      {disk && (
+        <p className="small">
+          {t('settings.disk', { db: formatBytes(disk.db), uploads: formatBytes(disk.uploads), music: formatBytes(disk.music) })}
+        </p>
+      )}
+      <div className="row wrap">
+        <button className="btn btn-primary" onClick={() => void save()}>
+          {t('common.save')}
+        </button>
+        <button className="btn" onClick={() => void cleanup()}>
+          🧹 {t('settings.cleanup')}
+        </button>
+      </div>
+      <p className="muted small">{t('settings.cleanupHint')}</p>
+      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{done && msg === 'settings.saved' ? done : t(msg)}</p>}
     </section>
   );
 }

@@ -64,3 +64,32 @@ test('content reports list the quiz and its owner', async () => {
   store.deleteContentReport(r.id);
   assert.equal(store.listContentReports().length, 0);
 });
+
+test('uploads count toward their owner and unused files are cleaned up', async () => {
+  const { writeFileSync, existsSync, utimesSync } = await import('node:fs');
+  const store = await mkStore();
+  const bob = store.createUser('bob', 'secret456', 'host');
+  const put = (name: string, size: number, oldFile = true) => {
+    const full = path.join(store.uploadDir, name);
+    writeFileSync(full, Buffer.alloc(size));
+    if (oldFile) utimesSync(full, new Date(Date.now() - 2 * 86_400_000), new Date(Date.now() - 2 * 86_400_000));
+    store.addUpload(name, bob.id, size);
+  };
+  put('used.png', 1000);
+  put('orphan.png', 2000);
+  put('fresh.png', 500, false);
+  put('ingame.png', 300);
+  store.saveQuiz({ ...sanitizeQuiz({ title: 'Q', questions: [{ type: 'quiz', text: 'x', image: '/uploads/used.png' }] }), ownerId: bob.id, shared: false });
+  assert.equal(store.usedBytes(bob.id), 3800);
+  assert.deepEqual(store.usageByUser()[bob.id], { bytes: 3800, quizzes: 1 });
+  const n = await store.cleanupUploads(['{"image":"/uploads/ingame.png"}']);
+  assert.deepEqual(n, { files: 1, bytes: 2000 });
+  assert.ok(existsSync(path.join(store.uploadDir, 'used.png')));
+  assert.ok(existsSync(path.join(store.uploadDir, 'fresh.png')));
+  assert.ok(!existsSync(path.join(store.uploadDir, 'orphan.png')));
+  assert.equal(store.usedBytes(bob.id), 1800);
+  // Per-user quota override: null = default, 0 = unlimited.
+  assert.equal(store.updateUser(bob.id, { quotaMb: 0 }).quotaMb, 0);
+  assert.equal(store.updateUser(bob.id, { quotaMb: null }).quotaMb, null);
+  assert.equal(store.updateUser(bob.id, { quotaMb: 250 }).quotaMb, 250);
+});

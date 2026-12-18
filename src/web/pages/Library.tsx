@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AI_QUESTION_TYPES, DEFAULT_OPTIONS, MUSIC, THEMES, type AiGenerateInput, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
+import { AI_QUESTION_TYPES, DEFAULT_OPTIONS, MUSIC, THEMES, type AiGenerateInput, type StorageUsage, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio } from '../audio';
-import { LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
+import { formatBytes, LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 
 /** Support link, shown only to signed-in hosts (never on player screens). */
@@ -21,6 +21,10 @@ export function Library() {
   const [filter, setFilter] = useState<'all' | 'mine' | 'shared'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
   const [aiReady, setAiReady] = useState(false);
+  const [usage, setUsage] = useState<StorageUsage>();
+  useEffect(() => {
+    void api.storage().then(setUsage).catch(() => undefined);
+  }, [quizzes]);
   const [generating, setGenerating] = useState(false);
   useEffect(() => {
     void api.config().then((c) => setAiReady(!!c.ai)).catch(() => undefined);
@@ -89,7 +93,16 @@ export function Library() {
         </div>
       </header>
       <div className="row space">
-        <h1>{t('lib.title')}</h1>
+        <div>
+          <h1>{t('lib.title')}</h1>
+          {usage && (usage.quotaBytes > 0 || usage.maxQuizzes > 0) && (
+            <p className={`usage-line ${usage.quotaBytes && usage.usedBytes > usage.quotaBytes * 0.9 ? 'warn' : ''}`}>
+              {usage.quotaBytes > 0 && t('lib.storage', { used: formatBytes(usage.usedBytes), quota: formatBytes(usage.quotaBytes) })}
+              {usage.quotaBytes > 0 && usage.maxQuizzes > 0 && ' · '}
+              {usage.maxQuizzes > 0 && t('lib.quizLimit', { n: usage.quizzes, max: usage.maxQuizzes })}
+            </p>
+          )}
+        </div>
         <div className="row">
           <button className="btn" onClick={() => fileRef.current?.click()}>
             ⬆ {t('lib.import')}

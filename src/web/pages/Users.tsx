@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Role, User } from '../../shared/types';
 import { api } from '../api';
-import { LangSwitch, Logo, Modal, ToolIcon } from '../components';
+import { formatBytes, LangSwitch, Logo, Modal, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
 
@@ -13,7 +13,9 @@ export function Users() {
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState<User>();
 
-  const load = () => api.users().then(setUsers).catch((e) => setError(e.message));
+  const [usage, setUsage] = useState<Record<string, { bytes: number; quizzes: number }>>({});
+  const load = () =>
+    Promise.all([api.users().then(setUsers), api.adminStorage().then((s) => setUsage(s.users))]).catch((e) => setError(e.message));
   useEffect(() => {
     void load();
   }, []);
@@ -60,6 +62,7 @@ export function Users() {
                 <th>{t('setup.displayName')}</th>
                 <th>{t('auth.email')}</th>
                 <th>{t('users.role')}</th>
+                <th>{t('users.storage')}</th>
                 <th>{t('users.created')}</th>
                 <th></th>
               </tr>
@@ -89,6 +92,28 @@ export function Users() {
                         <option value="host">{t('users.role.host')}</option>
                         <option value="admin">{t('users.role.admin')}</option>
                       </select>
+                    </td>
+                    <td className="small">
+                      <div>
+                        {formatBytes(usage[u.id]?.bytes ?? 0)} · {usage[u.id]?.quizzes ?? 0} {t('users.quizzes')}
+                      </div>
+                      {u.role !== 'admin' && (
+                        <select
+                          className="input quota-select"
+                          aria-label={t('users.quota')}
+                          value={u.quotaMb === null || u.quotaMb === undefined ? 'default' : String(u.quotaMb)}
+                          onChange={(e) => run(() => api.updateUser(u.id, { quotaMb: e.target.value === 'default' ? null : Number(e.target.value) }))}
+                        >
+                          <option value="default">{t('users.quotaDefault')}</option>
+                          {[50, 100, 250, 500, 1000, 5000].map((mb) => (
+                            <option key={mb} value={mb}>
+                              {formatBytes(mb * 1024 * 1024)}
+                            </option>
+                          ))}
+                          {u.quotaMb && ![50, 100, 250, 500, 1000, 5000].includes(u.quotaMb) ? <option value={u.quotaMb}>{formatBytes(u.quotaMb * 1024 * 1024)}</option> : null}
+                          <option value="0">{t('users.quotaUnlimited')}</option>
+                        </select>
+                      )}
                     </td>
                     <td>{new Date(u.createdAt).toLocaleDateString(lang)}</td>
                     <td>

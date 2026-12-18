@@ -33,6 +33,7 @@ interface UserRow {
   email_verified: number;
   pending: number;
   awaiting_approval: number;
+  quota_mb: number | null;
 }
 
 export interface PasskeyRow {
@@ -66,6 +67,7 @@ const toUser = (r: UserRow): User => ({
   hasPassword: !!r.password_hash,
   pending: !!r.pending,
   awaitingApproval: !!r.awaiting_approval,
+  quotaMb: r.quota_mb ?? null,
 });
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -207,6 +209,13 @@ export class Store {
         created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS uploads (
+        file TEXT PRIMARY KEY,
+        owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        size INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS uploads_owner ON uploads(owner_id);
       CREATE TABLE IF NOT EXISTS content_reports (
         id TEXT PRIMARY KEY,
         quiz_id TEXT NOT NULL,
@@ -232,6 +241,8 @@ export class Store {
       this.db.prepare(`UPDATE meta SET value = '2' WHERE key = 'schema_version'`).run();
     }
     if (!cols.includes('awaiting_approval')) this.db.exec('ALTER TABLE users ADD COLUMN awaiting_approval INTEGER NOT NULL DEFAULT 0');
+    // NULL = the server default, 0 = unlimited.
+    if (!cols.includes('quota_mb')) this.db.exec('ALTER TABLE users ADD COLUMN quota_mb INTEGER');
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE)');
   }
 
@@ -353,6 +364,8 @@ export class Store {
       emailVerified?: boolean;
       pending?: boolean;
       awaitingApproval?: boolean;
+      /** null = server default, 0 = unlimited. */
+      quotaMb?: number | null;
     },
   ): User {
     const u = this.getUser(id);
@@ -370,6 +383,10 @@ export class Store {
       if (other && other.id !== id) throw new StoreError('error.emailExists');
     }
     this.tx(() => {
+      if (patch.quotaMb !== undefined) {
+        const q = patch.quotaMb === null ? null : Math.max(0, Math.min(1_000_000, Math.round(Number(patch.quotaMb) || 0)));
+        this.db.prepare('UPDATE users SET quota_mb = ? WHERE id = ?').run(q, id);
+      }
       if (email !== undefined && email !== (u.email ?? null)) {
         this.db.prepare('UPDATE users SET email = ?, email_verified = 0 WHERE id = ?').run(email, id);
       }
@@ -662,6 +679,76 @@ export class Store {
       this.db.prepare(`DELETE FROM challenges WHERE created_at < ? AND COALESCE(json_extract(data, '$.deadline'), created_at) < ?`).run(cutoff, cutoff).changes,
     );
     return { reports, challenges };
+  }
+
+  // ---------- uploads (storage quota) ----------
+
+  addUpload(file: string, ownerId: string, size: number): void {
+    this.db.prepare('INSERT OR REPLACE INTO uploads (file, owner_id, size, created_at) VALUES (?, ?, ?, ?)').run(file, ownerId, size, new Date().toISOString());
+  }
+
+  /** Bytes of uploaded files this user owns. */
+  usedBytes(ownerId: string): number {
+    return (this.db.prepare('SELECT COALESCE(SUM(size), 0) AS n FROM uploads WHERE owner_id = ?').get(ownerId) as { n: number }).n;
+  }
+
+  /** Per user: bytes uploaded and number of quizzes. */
+  usageByUser(): Record<string, { bytes: number; quizzes: number }> {
+    const out: Record<string, { bytes: number; quizzes: number }> = {};
+    for (const r of this.db.prepare('SELECT owner_id AS id, SUM(size) AS n FROM uploads WHERE owner_id IS NOT NULL GROUP BY owner_id').all() as { id: string; n: number }[]) {
+      out[r.id] = { bytes: r.n, quizzes: 0 };
+    }
+    for (const r of this.db.prepare('SELECT owner_id AS id, COUNT(*) AS n FROM quizzes WHERE owner_id IS NOT NULL GROUP BY owner_id').all() as { id: string; n: number }[]) {
+      (out[r.id] ??= { bytes: 0, quizzes: 0 }).quizzes = r.n;
+    }
+    return out;
+  }
+
+  quizCountOf(ownerId: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM quizzes WHERE owner_id = ?').get(ownerId) as { n: number }).n;
+  }
+
+  /**
+   * Deletes files in the uploads folder that nothing refers to anymore (quizzes, saved questions,
+   * challenges, plus `extra` text such as quizzes in running games). Files younger than `graceMs`
+   * stay, because the editor uploads before it saves.
+   */
+  async cleanupUploads(extra: string[] = [], graceMs = 24 * 3600_000): Promise<{ files: number; bytes: number }> {
+    const used = new Set<string>();
+    const collect = (text: string) => {
+      for (const m of text.matchAll(/\/uploads\/([A-Za-z0-9_-]+\.[a-z0-9]{2,5})/g)) used.add(m[1]);
+    };
+    for (const table of ['quizzes', 'bank', 'challenges']) {
+      for (const r of this.db.prepare(`SELECT data FROM ${table}`).all() as { data: string }[]) collect(r.data);
+    }
+    extra.forEach(collect);
+    let files = 0;
+    let bytes = 0;
+    const cutoff = Date.now() - graceMs;
+    for (const name of await fs.readdir(this.uploadDir)) {
+      if (used.has(name)) continue;
+      const full = path.join(this.uploadDir, name);
+      const st = await fs.stat(full).catch(() => undefined);
+      if (!st?.isFile() || st.mtimeMs > cutoff) continue;
+      await fs.rm(full, { force: true });
+      this.db.prepare('DELETE FROM uploads WHERE file = ?').run(name);
+      files++;
+      bytes += st.size;
+    }
+    return { files, bytes };
+  }
+
+  /** Sizes on disk: database, uploads, music. */
+  async diskUsage(): Promise<{ db: number; uploads: number; music: number }> {
+    const dirSize = async (dir: string) => {
+      let n = 0;
+      for (const f of await fs.readdir(dir)) n += (await fs.stat(path.join(dir, f)).catch(() => undefined))?.size ?? 0;
+      return n;
+    };
+    const dbFile = path.join(path.dirname(this.uploadDir), 'blitzwit.db');
+    let db = 0;
+    for (const f of [dbFile, `${dbFile}-wal`]) db += (await fs.stat(f).catch(() => undefined))?.size ?? 0;
+    return { db, uploads: await dirSize(this.uploadDir), music: await dirSize(this.musicDir) };
   }
 
   // ---------- content reports ----------

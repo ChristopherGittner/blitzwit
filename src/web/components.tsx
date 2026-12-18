@@ -674,3 +674,10 @@ export function ToolIcon({ name }: { name: keyof typeof TOOL_ICONS }) {
     </svg>
   );
 }
+
+/** 12345678 -> "11.8 MB" */
+export function formatBytes(n: number): string {
+  if (n < 1024 * 1024) return `${Math.max(0, Math.round(n / 1024))} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}

@@ -18,6 +18,9 @@ import {
   type LegalPage,
   type LegalSettings,
   LEGAL_PAGES,
+  DEFAULT_LIMITS,
+  type LimitSettings,
+  type StorageUsage,
   type GameOptions,
   type MusicId,
   type Quiz,
@@ -129,6 +132,55 @@ function purgeOldData() {
 }
 purgeOldData();
 setInterval(purgeOldData, 3600_000).unref();
+
+// --- storage limits (hosts only; admins are not limited) ---
+
+const limitSettings = (): LimitSettings => ({ ...DEFAULT_LIMITS, ...(store.getSetting<Partial<LimitSettings>>('limits') ?? {}) });
+const MB = 1024 * 1024;
+const quotaBytes = (user: User) => {
+  if (user.role === 'admin') return 0;
+  const mb = user.quotaMb ?? limitSettings().quotaMb;
+  return mb > 0 ? mb * MB : 0;
+};
+const quizLimit = (user: User) => (user.role === 'admin' ? 0 : limitSettings().maxQuizzes);
+const storageUsage = (user: User): StorageUsage => ({
+  usedBytes: store.usedBytes(user.id),
+  quotaBytes: quotaBytes(user),
+  quizzes: store.quizCountOf(user.id),
+  maxQuizzes: quizLimit(user),
+});
+/** Throws when the user may not create another quiz. */
+function assertQuizRoom(user: User) {
+  const max = quizLimit(user);
+  if (max > 0 && store.quizCountOf(user.id) >= max) throw new StoreError('error.tooManyQuizzes');
+}
+// Per-user upload rate (rebuilt when the admin changes the number).
+let uploadLimiter = { per: -1, lim: limiter(1, 1) };
+/** Checks rate and quota before an upload of `size` bytes; returns an error key or undefined. */
+function uploadBlocked(user: User, size: number): string | undefined {
+  const per = limitSettings().uploadsPerHour;
+  if (user.role !== 'admin' && per > 0) {
+    if (uploadLimiter.per !== per) uploadLimiter = { per, lim: limiter(per, 3600_000) };
+    if (uploadLimiter.lim.blocked(user.id)) return 'error.tooManyUploads';
+    uploadLimiter.lim.hit(user.id);
+  }
+  const quota = quotaBytes(user);
+  if (quota > 0 && store.usedBytes(user.id) + size > quota) return 'error.quotaFull';
+  return undefined;
+}
+
+/** Deletes uploaded files nothing uses anymore. Runs a few minutes after start, then daily. */
+async function cleanupUploads() {
+  try {
+    const running = [...games.values()].map((g) => JSON.stringify(g.quiz));
+    const n = await store.cleanupUploads(running);
+    if (n.files) console.log(`Storage: deleted ${n.files} unused upload(s), ${(n.bytes / MB).toFixed(1)} MB`);
+  } catch (e) {
+    console.error('Upload cleanup failed', e);
+  }
+}
+setTimeout(() => void cleanupUploads(), 5 * 60_000).unref();
+setInterval(() => void cleanupUploads(), 24 * 3600_000).unref();
 /** AI calls cost money: per-user cap. */
 const aiLimit = limiter(20, 60 * 60_000);
 
@@ -275,12 +327,12 @@ api.patch(
   requireAdmin,
   V.body(V.updateUserSchema),
   wrap((req, res) => {
-    const { displayName, role, disabled, password, email, approve } = req.body ?? {};
+    const { displayName, role, disabled, password, email, approve, quotaMb } = req.body ?? {};
     if (String(req.params.id) === req.user.id && (disabled === true || role === 'host')) {
       return res.status(400).json({ error: 'error.cantLockYourself' });
     }
     // An admin vouches for addresses they enter; approving a pending sign-up = enabling it.
-    const patch: Parameters<Store['updateUser']>[1] = { displayName, role, disabled, password };
+    const patch: Parameters<Store['updateUser']>[1] = { displayName, role, disabled, password, quotaMb };
     if (email !== undefined) Object.assign(patch, { email: email || null, emailVerified: !!email });
     if (approve === true) patch.awaitingApproval = false;
     res.json(store.updateUser(String(req.params.id), patch));
@@ -382,6 +434,7 @@ api.post(
   '/quizzes',
   V.body(V.quizSchema),
   wrap((req, res) => {
+    assertQuizRoom(req.user);
     const quiz = { ...sanitizeQuiz(req.body), ownerId: req.user.id, shared: req.body?.shared === true };
     store.saveQuiz(quiz);
     res.status(201).json(quiz);
@@ -409,6 +462,7 @@ api.post(
   wrap((req, res) => {
     const existing = viewableQuiz(req, res);
     if (!existing) return;
+    assertQuizRoom(req.user);
     const quiz = { ...sanitizeQuiz({ ...existing, title: `${existing.title} (2)` }), ownerId: req.user.id, shared: false };
     store.saveQuiz(quiz);
     res.status(201).json(quiz);
@@ -489,8 +543,11 @@ api.post(
     if (!ext || !Buffer.isBuffer(req.body) || req.body.length === 0 || sniffImage(req.body) !== ext) {
       return res.status(400).json({ error: 'error.badImage' });
     }
+    const blocked = uploadBlocked(req.user, req.body.length);
+    if (blocked) return res.status(blocked === 'error.quotaFull' ? 413 : 429).json({ error: blocked });
     const file = `${randomId(16)}.${ext}`;
     await fs.writeFile(path.join(store.uploadDir, file), req.body);
+    store.addUpload(file, req.user.id, req.body.length);
     res.status(201).json({ url: `/uploads/${file}` });
   }),
 );
@@ -618,8 +675,11 @@ api.post(
     const declared = AUDIO_TYPES[(req.header('content-type') ?? '').split(';')[0].trim().toLowerCase()];
     const ext = Buffer.isBuffer(req.body) && req.body.length > 0 ? sniffAudio(req.body) : undefined;
     if (!declared || !ext) return res.status(400).json({ error: 'error.badAudio' });
+    const blocked = uploadBlocked(req.user, req.body.length);
+    if (blocked) return res.status(blocked === 'error.quotaFull' ? 413 : 429).json({ error: blocked });
     const file = `${randomId(16)}.${ext}`;
     await fs.writeFile(path.join(store.uploadDir, file), req.body);
+    store.addUpload(file, req.user.id, req.body.length);
     res.status(201).json({ url: `/uploads/${file}` });
   }),
 );
@@ -702,6 +762,28 @@ api.delete(
   }),
 );
 
+// --- storage ---
+
+api.get('/me/storage', wrap((req, res) => res.json(storageUsage(req.user))));
+api.get('/admin/limits', requireAdmin, wrap((_req, res) => res.json(limitSettings())));
+api.put('/admin/limits', requireAdmin, V.body(V.limitSettingsSchema), wrap((req, res) => {
+  store.setSetting('limits', req.body);
+  res.json(limitSettings());
+}));
+api.get(
+  '/admin/storage',
+  requireAdmin,
+  wrap(async (_req, res) => res.json({ disk: await store.diskUsage(), users: store.usageByUser() })),
+);
+api.post(
+  '/admin/storage/cleanup',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const running = [...games.values()].map((g) => JSON.stringify(g.quiz));
+    res.json(await store.cleanupUploads(running));
+  }),
+);
+
 // --- AI quiz generator ---
 
 api.get('/admin/ai', requireAdmin, wrap((_req, res) => res.json(ai.masked())));
@@ -710,6 +792,7 @@ api.post(
   '/ai/generate',
   V.body(V.aiGenerateSchema),
   wrap(async (req, res) => {
+    assertQuizRoom(req.user);
     if (aiLimit.blocked(req.user.id)) return res.status(429).json({ error: 'ai.err.rateLimited' });
     aiLimit.hit(req.user.id);
     const draft = await ai.generate(req.body);
@@ -720,7 +803,7 @@ api.post(
 );
 
 app.all('/mcp', express.json({ limit: '2mb' }), (req, res, next) => {
-  mcpHandler(store, challenges, auth.publicUrl)(req, res).catch(next);
+  mcpHandler(store, challenges, auth.publicUrl, assertQuizRoom)(req, res).catch(next);
 });
 
 app.use(

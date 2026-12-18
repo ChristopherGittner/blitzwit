@@ -576,6 +576,23 @@ export interface User {
   pending: boolean;
   /** Self-registered and waiting for an admin to approve the account. */
   awaitingApproval: boolean;
+  /** Upload quota override in MB: null = server default, 0 = unlimited. */
+  quotaMb?: number | null;
+}
+
+/** Admin limits for hosts (admins are not limited). 0 = unlimited. */
+export interface LimitSettings {
+  quotaMb: number;
+  maxQuizzes: number;
+  uploadsPerHour: number;
+}
+export const DEFAULT_LIMITS: LimitSettings = { quotaMb: 100, maxQuizzes: 200, uploadsPerHour: 60 };
+/** What a host has used. Limits are 0 when unlimited. */
+export interface StorageUsage {
+  usedBytes: number;
+  quotaBytes: number;
+  quizzes: number;
+  maxQuizzes: number;
 }
 
 export interface PasskeyInfo {

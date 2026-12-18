@@ -189,6 +189,9 @@ If strangers will use your instance, Settings has what you need on the app side:
 - **Account deletion**: hosts can delete their own account and everything it owns under Account.
 - **Content reports**: players can report a quiz from the join page, the lobby, the podium and
   challenges. Admins see the reports in Settings and can open or delete the quiz.
+- **Storage limits**: upload storage per host (default 100 MB, adjustable per user on the Users
+  page), quizzes per host (default 200) and uploads per hour (default 60). Admins are not
+  limited. Unused uploads are deleted once a day, including those of deleted accounts.
 - **No external AI calls**: set `AI_GENERATOR=off` if you don't want the server to send quiz
   topics or texts to an AI provider.
 

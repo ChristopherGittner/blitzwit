@@ -59,7 +59,7 @@ Example:
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
 const fail = (msg: string) => ({ content: [{ type: 'text' as const, text: msg }], isError: true });
 
-function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: string): McpServer {
+function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: string, assertQuizRoom: (user: User) => void): McpServer {
   const server = new McpServer(
     { name: 'blitzwit', version: '0.2.0' },
     {
@@ -120,6 +120,11 @@ function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: 
       },
     },
     async (args) => {
+      try {
+        assertQuizRoom(user);
+      } catch {
+        return fail('You have reached the maximum number of quizzes on this server. Delete some first.');
+      }
       const quiz = { ...sanitizeQuiz(args), ownerId: user.id, shared: args.shared === true };
       store.saveQuiz(quiz);
       return json(summary(quiz));
@@ -249,7 +254,12 @@ function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: 
 }
 
 /** Stateless Streamable HTTP MCP endpoint. Auth: "Authorization: Bearer <API token>". */
-export function mcpHandler(store: Store, challenges: Challenges, publicUrl: () => string | undefined = () => undefined) {
+export function mcpHandler(
+  store: Store,
+  challenges: Challenges,
+  publicUrl: () => string | undefined = () => undefined,
+  assertQuizRoom: (user: User) => void = () => undefined,
+) {
   return async (req: Request, res: Response) => {
     const auth = req.header('authorization') ?? '';
     const user = store.userForToken(auth.replace(/^Bearer\s+/i, ''));
@@ -262,7 +272,7 @@ export function mcpHandler(store: Store, challenges: Challenges, publicUrl: () =
       return;
     }
     const baseUrl = publicUrl() ?? `${req.protocol}://${req.get('host')}`;
-    const server = buildServer(user, store, challenges, baseUrl);
+    const server = buildServer(user, store, challenges, baseUrl, assertQuizRoom);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();

@@ -84,6 +84,11 @@ export const contentReportSchema = z
   })
   .refine((v) => !!v.pin !== !!v.challenge, { message: 'pin or challenge' });
 export const deleteMeSchema = z.object({ password: s(200).optional(), confirm: s(60) });
+export const limitSettingsSchema = z.object({
+  quotaMb: z.number().int().min(0).max(1_000_000),
+  maxQuizzes: z.number().int().min(0).max(100_000),
+  uploadsPerHour: z.number().int().min(0).max(10_000),
+});
 export const aiSettingsSchema = z.object({
   provider: z.enum(['off', 'anthropic', 'openai']),
   model: s(100),
@@ -133,6 +138,7 @@ export const updateUserSchema = z.object({
   password: newPassword.optional(),
   email: z.union([email, z.literal('')]).optional(),
   approve: z.literal(true).optional(),
+  quotaMb: z.number().int().min(0).max(1_000_000).nullable().optional(),
 });
 
 export const registerSchema = z.object({
