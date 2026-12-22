@@ -762,6 +762,9 @@ th { font-weight: 700; }
 /* ---------- responsive ---------- */
 @media (max-width: 800px) {
   .editor-body { grid-template-columns: 1fr; }
+  .editor .page-head, .editor .page-head .row { flex-wrap: wrap; }
+  .editor .title-input { flex: 1 1 100%; min-width: 0; order: 1; }
+  .editor .page-head .row { order: 2; }
   .choice-edit-grid { grid-template-columns: 1fr; }
   .add-choice { grid-column: auto; }
   .slider-edit { grid-template-columns: 1fr 1fr; }

@@ -44,6 +44,7 @@ export function Editor({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
 
   useEffect(() => {
@@ -56,26 +57,41 @@ export function Editor({ id }: { id: string }) {
     setStatus('');
   };
 
-  const save = useCallback(async () => {
-    if (!quiz) return;
-    if (quiz.readOnly) return;
+  // The editor keeps its own state while saving: `latest` tells whether something was typed meanwhile.
+  const latest = useRef(quiz);
+  latest.current = quiz;
+
+  /** Resolves to false when the quiz could not be saved. */
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!quiz || quiz.readOnly) return false;
     let saved: Quiz;
     try {
       saved = await api.saveQuiz(quiz);
     } catch (e) {
       setSaveError((e as Error).message);
-      return;
+      return false;
     }
     setSaveError('');
+    if (latest.current !== quiz) return true;
     setQuiz((q) => ({ ...saved, readOnly: q?.readOnly, ownerName: q?.ownerName }));
     setDirty(false);
     setStatus('common.saved');
+    return true;
   }, [quiz]);
 
-  // On this computer saving costs nothing, so do it whenever typing pauses. The editor keeps its own
-  // state: replacing it with the saved copy would drop what was typed in the meantime.
-  const latest = useRef(quiz);
-  latest.current = quiz;
+  const exportFile = async () => {
+    if (!quiz) return;
+    setExporting(true);
+    try {
+      if (!dirty || (await save())) await api.exportQuiz(quiz.id);
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // On this computer saving costs nothing, so do it whenever typing pauses.
   useEffect(() => {
     if (!quiz || !dirty || !isLocal()) return;
     const timer = window.setTimeout(async () => {
@@ -154,6 +170,9 @@ export function Editor({ id }: { id: string }) {
           {saveError && <span className="error">{t(saveError)}</span>}
           {dirty ? <span className="muted">{t('edit.unsaved')}</span> : status && <span className="ok">✔ {t(status)}</span>}
           <LangSwitch />
+          <button className="btn" title={t(readOnly ? 'lib.export' : 'edit.exportHint')} onClick={exportFile} disabled={exporting}>
+            <ToolIcon name="download" /> {t('lib.export')}
+          </button>
           {readOnly ? (
             <button className="btn btn-primary" onClick={duplicate}>
               <ToolIcon name="copy" /> {t('lib.duplicate')}
