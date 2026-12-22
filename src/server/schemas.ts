@@ -8,6 +8,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { MAX_ITEMS, MAX_QUESTIONS } from '../shared/quiz.js';
+import { MEDIA_NAME } from '../shared/media.js';
 import { MUSIC, QUESTION_TYPES, SOUNDTRACK_SLOTS, THEMES } from '../shared/types.js';
 
 const musicRef = z.string().regex(/^custom:[A-Za-z0-9_-]{8,40}$/);
@@ -31,7 +32,7 @@ const lang = z.enum(['en', 'de']).optional();
 export const mediaUrl = z
   .string()
   .max(500)
-  .refine((u) => u === '' || /^(\/uploads\/|\/samples\/|https?:\/\/)[^\s"'()<>\\]*$/i.test(u), 'bad url');
+  .refine((u) => u === '' || /^(\/uploads\/|\/samples\/|\/local\/|https?:\/\/)[^\s"'()<>\\]*$/i.test(u), 'bad url');
 
 // ---------- quizzes ----------
 
@@ -107,6 +108,13 @@ export const aiGenerateSchema = z
     theme: s(20).optional(),
   })
   .refine((v) => (v.mode === 'topic' ? !!v.topic?.trim() : (v.text?.trim().length ?? 0) >= 40), { message: 'missing input' });
+export const openHostingSchema = z.object({
+  enabled: z.boolean(),
+  gameMb: z.number().int().min(1).max(2000),
+  totalMb: z.number().int().min(1).max(1_000_000),
+  gamesPerHour: z.number().int().min(1).max(10_000),
+  challengeDays: z.number().int().min(0).max(90),
+});
 export const bankTagsSchema = z.object({ tags: z.array(s(40)).max(10) });
 
 export const quizSchema = z.object({
@@ -117,6 +125,17 @@ export const quizSchema = z.object({
   questions: z.array(questionSchema).max(MAX_QUESTIONS).optional(),
   shared: z.boolean().optional(),
 });
+
+// ---------- hosting without an account ----------
+
+const secret = z.string().min(20).max(100);
+export const openPrepareSchema = z.object({
+  quiz: quizSchema,
+  files: z.array(z.object({ name: z.string().regex(MEDIA_NAME), size: z.number().int().min(1) })).max(1500),
+});
+export const openChallengeSchema = z.object({ secret, deadline: s(40), options: z.record(z.string(), z.unknown()).optional() });
+export const openKeySchema = z.object({ key: secret });
+export const openStatusSchema = z.object({ items: z.array(z.object({ id, key: secret })).max(100) });
 
 // ---------- auth & users ----------
 
@@ -240,6 +259,7 @@ export const answerSchema = z.union([
 export const challengeAnswerSchema = z.object({ token: s(100), index: z.number().int().min(0).max(MAX_QUESTIONS), answer: answerSchema.nullable() });
 export const socketSchemas = {
   hostCreate: z.object({ quizId: id, options: gameOptions.optional() }),
+  hostCreateOpen: z.object({ id, secret, options: gameOptions.optional() }),
   hostResume: z.object({ pin, hostToken: s(100) }),
   hostKick: z.object({ playerId: s(64) }),
   hostLock: z.object({ locked: z.boolean() }),

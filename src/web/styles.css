@@ -1086,3 +1086,13 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .usage-line { margin: -6px 0 0; font-size: 0.85rem; opacity: 0.85; font-weight: 600; }
 .usage-line.warn { color: #ffd43b; opacity: 1; }
 .quota-select { margin-top: 4px; padding: 2px 6px; font-size: 0.85rem; width: auto; }
+
+/* ---------- working without an account ---------- */
+.quiz-cover .pill { white-space: nowrap; }
+.open-start { margin-bottom: 14px; }
+.local-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 10px 0 16px; text-align: left; }
+.local-panel .grow { flex: 1 1 320px; }
+.local-panel p { margin: 4px 0 0; }
+.local-panel.warn { border-left: 10px solid var(--sun); }
+.local-panel code { background: rgba(31, 27, 58, .08); padding: 2px 8px; border-radius: 8px; }
+.report-content { white-space: pre-wrap; max-height: 260px; overflow: auto; font: inherit; font-size: .9rem; }

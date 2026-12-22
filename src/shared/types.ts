@@ -170,6 +170,8 @@ export interface QuizSummary {
   ownerName: string;
   mine: boolean;
   shared: boolean;
+  /** Browser only: false when the latest version is only in browser storage, not in a file. */
+  backedUp?: boolean;
 }
 
 /** What a player submits. */
@@ -501,6 +503,8 @@ export interface Challenge {
   shuffles: number[][];
   players: ChallengePlayer[];
   ownerId?: string;
+  /** Started without an account: hash of the key that manages it, and its media folder. */
+  open?: { keyHash: string; media: string };
 }
 
 export interface ChallengePlayer {
@@ -578,7 +582,25 @@ export interface User {
   awaitingApproval: boolean;
   /** Upload quota override in MB: null = server default, 0 = unlimited. */
   quotaMb?: number | null;
+  /** Browser only: working without an account, everything is stored on this computer. */
+  local?: boolean;
 }
+
+/** Hosting without an account: quizzes stay on the presenter's computer, the server keeps a copy only while needed. */
+export interface OpenHostingSettings {
+  enabled: boolean;
+  /** Pictures and sounds of one game or challenge, in MB. */
+  gameMb: number;
+  /** All temporary files together, in MB. */
+  totalMb: number;
+  /** Games and challenges one IP address may start per hour. */
+  gamesPerHour: number;
+  /** Longest run time of a self-paced challenge in days; 0 = no challenges without an account. */
+  challengeDays: number;
+}
+export const DEFAULT_OPEN_HOSTING: OpenHostingSettings = { enabled: false, gameMb: 50, totalMb: 2048, gamesPerHour: 60, challengeDays: 7 };
+/** How long the results of an account-less challenge stay on the server after its deadline. */
+export const OPEN_RESULT_DAYS = 7;
 
 /** Admin limits for hosts (admins are not limited). 0 = unlimited. */
 export interface LimitSettings {
@@ -682,6 +704,8 @@ export interface AppConfig {
   ai?: boolean;
   /** Legal pages that have text (shown as footer links). */
   legal?: LegalPage[];
+  /** Set when people can create and host quizzes without an account. */
+  open?: Pick<OpenHostingSettings, 'gameMb' | 'challengeDays'>;
 }
 
 export type LegalPage = 'imprint' | 'privacy' | 'terms';
@@ -707,6 +731,10 @@ export interface ContentReport {
   details: string;
   contact: string;
   createdAt: string;
+  /** Text of the reported quiz, when the server doesn't store the quiz itself. */
+  content?: string;
+  /** PIN or challenge id, for quizzes hosted without an account. */
+  ref?: string;
 }
 
 export type AiProvider = 'off' | 'anthropic' | 'openai';

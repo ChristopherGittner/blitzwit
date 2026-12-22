@@ -243,6 +243,11 @@ export class Store {
     if (!cols.includes('awaiting_approval')) this.db.exec('ALTER TABLE users ADD COLUMN awaiting_approval INTEGER NOT NULL DEFAULT 0');
     // NULL = the server default, 0 = unlimited.
     if (!cols.includes('quota_mb')) this.db.exec('ALTER TABLE users ADD COLUMN quota_mb INTEGER');
+    // Reports about quizzes that are not stored here (open hosting) carry their own copy of the text.
+    const reportCols = (this.db.prepare('PRAGMA table_info(content_reports)').all() as { name: string }[]).map((c) => c.name);
+    if (!reportCols.includes('content')) {
+      this.db.exec(`ALTER TABLE content_reports ADD COLUMN content TEXT; ALTER TABLE content_reports ADD COLUMN ref TEXT;`);
+    }
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE)');
   }
 
@@ -757,8 +762,8 @@ export class Store {
     const count = (this.db.prepare('SELECT COUNT(*) AS n FROM content_reports').get() as { n: number }).n;
     if (count >= 5000) throw new StoreError('error.tooManyTries');
     this.db
-      .prepare('INSERT INTO content_reports (id, quiz_id, source, reason, details, contact, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(randomId(12), r.quizId, r.source, r.reason, r.details, r.contact, new Date().toISOString());
+      .prepare('INSERT INTO content_reports (id, quiz_id, source, reason, details, contact, created_at, content, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(randomId(12), r.quizId, r.source, r.reason, r.details, r.contact, new Date().toISOString(), r.content ?? null, r.ref ?? null);
   }
 
   listContentReports(): ContentReport[] {
@@ -778,6 +783,8 @@ export class Store {
       details: r.details ?? '',
       contact: r.contact ?? '',
       createdAt: String(r.created_at),
+      content: r.content ?? undefined,
+      ref: r.ref ?? undefined,
     }));
   }
 
@@ -806,6 +813,12 @@ export class Store {
 
   deleteChallenge(id: string): void {
     this.db.prepare('DELETE FROM challenges WHERE id = ?').run(id);
+  }
+
+  /** Challenges started without an account (open hosting). */
+  listOpenChallenges(): Challenge[] {
+    const rows = this.db.prepare(`SELECT data FROM challenges WHERE owner_id IS NULL AND json_extract(data, '$.open') IS NOT NULL`).all() as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as Challenge);
   }
 
   listChallenges(user: User): Challenge[] {
@@ -928,24 +941,4 @@ const soundtrackFromRow = (r: SoundtrackRow): Soundtrack => ({
 export const canEdit = (user: User, ownerId: string | undefined) => user.role === 'admin' || ownerId === user.id;
 export const canView = (user: User, ownerId: string | undefined, shared?: boolean) => canEdit(user, ownerId) || !!shared;
 
-/** CSV with a UTF-8 BOM and semicolons, which Excel opens correctly in both EN and DE locales. */
-export function reportToCsv(r: Report): string {
-  const esc = (v: string | number) => {
-    let s = String(v);
-    // Spreadsheet formula injection: a cell starting with = + - @ (or tab/CR) would run as a formula in Excel.
-    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const header = ['Rank', 'Player', 'Team', 'Score', 'Correct'];
-  r.questions.forEach((q, i) => {
-    header.push(`Q${i + 1} ${q.text}`, `Q${i + 1} correct`, `Q${i + 1} points`, `Q${i + 1} seconds`);
-  });
-  const rows = r.players.map((p) => {
-    const row: (string | number)[] = [p.rank, p.name, p.team == null ? '' : p.team + 1, p.score, p.answers.filter((a) => a.correct).length];
-    for (const a of p.answers) {
-      row.push(a.answer, a.correct ? 'yes' : 'no', a.points, a.timeMs == null ? '' : (a.timeMs / 1000).toFixed(2));
-    }
-    return row;
-  });
-  return '﻿' + [header, ...rows].map((row) => row.map(esc).join(';')).join('\r\n') + '\r\n';
-}
+export { reportToCsv } from '../shared/csv.js';

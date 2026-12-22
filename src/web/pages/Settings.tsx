@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
+import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { formatBytes, LangSwitch, Logo, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
@@ -275,6 +275,7 @@ export function Settings() {
 
       <ContentReports />
       <LegalSection />
+      <OpenHostingSection />
       <LimitsSection />
       <AiSection />
       <Soundtracks />
@@ -302,6 +303,10 @@ function ContentReports() {
     await api.deleteContentReport(r.id);
     await load();
   };
+  const stop = async (r: ContentReport) => {
+    await api.stopReported(r.id);
+    await dismiss(r);
+  };
   const removeQuiz = async (r: ContentReport) => {
     if (!window.confirm(t('reports.deleteQuizConfirm', { title: r.quizTitle }))) return;
     await api.deleteQuiz(r.quizId).catch(() => undefined);
@@ -315,7 +320,7 @@ function ContentReports() {
       {list.map((r) => (
         <div key={r.id} className="content-report">
           <div>
-            <strong>{r.quizTitle || t('reports.quizGone')}</strong>
+            <strong>{r.quizTitle || (r.content ? t('reports.noAccount') : t('reports.quizGone'))}</strong>
             {r.ownerName && <span className="muted"> · {r.ownerName}</span>}
             <span className="muted"> · {new Date(r.createdAt).toLocaleString(lang)}</span>
           </div>
@@ -327,7 +332,18 @@ function ContentReports() {
               {t('report.contact')}: {r.contact}
             </div>
           )}
+          {r.content && (
+            <details>
+              <summary>{t('reports.showContent')}</summary>
+              <pre className="report-content">{r.content}</pre>
+            </details>
+          )}
           <div className="row wrap">
+            {r.ref && (
+              <button className="btn btn-danger" onClick={() => void stop(r)}>
+                ⏹ {t(r.source === 'live' ? 'reports.stopGame' : 'reports.deleteChallenge')}
+              </button>
+            )}
             {r.quizTitle && (
               <a className="btn" href={`#/edit/${r.quizId}`}>
                 {t('reports.openQuiz')}
@@ -344,6 +360,65 @@ function ContentReports() {
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+/** Hosting without an account: on/off switch and how much temporary space it may use. */
+function OpenHostingSection() {
+  const { t } = useI18n();
+  const [s, setS] = useState<OpenHostingSettings>();
+  const [used, setUsed] = useState(0);
+  const [msg, setMsg] = useState('');
+  const apply = (r: { settings: OpenHostingSettings; usedBytes: number }) => {
+    setS(r.settings);
+    setUsed(r.usedBytes);
+  };
+  useEffect(() => {
+    api.openHosting().then(apply).catch((e) => setMsg((e as Error).message));
+  }, []);
+  if (!s) return null;
+  const num = (k: Exclude<keyof OpenHostingSettings, 'enabled'>, min: number, max: number) => (
+    <label className="field-inline" key={k}>
+      {t(`open.${k}`)}
+      <input
+        className="input input-num"
+        type="number"
+        min={min}
+        max={max}
+        value={s[k]}
+        onChange={(e) => setS({ ...s, [k]: Math.min(max, Math.max(min, Math.round(Number(e.target.value) || 0))) })}
+      />
+    </label>
+  );
+  const save = async () => {
+    setMsg('');
+    try {
+      apply(await api.saveOpenHosting(s));
+      setMsg('settings.saved');
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  return (
+    <section className="card stack left settings-section open-hosting">
+      <h3>🚀 {t('open.title')}</h3>
+      <p className="muted">{t('open.intro')}</p>
+      <label className="switch-row">
+        <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} />
+        <span className="switch" />
+        {t('open.enabled')}
+      </label>
+      {num('gameMb', 1, 2000)}
+      {num('totalMb', 1, 1_000_000)}
+      {num('gamesPerHour', 1, 10_000)}
+      {num('challengeDays', 0, 90)}
+      <p className="muted small">{t('open.hint')}</p>
+      <p className="small">{t('open.used', { used: formatBytes(used) })}</p>
+      <button className="btn btn-primary" onClick={() => void save()}>
+        {t('common.save')}
+      </button>
+      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
     </section>
   );
 }

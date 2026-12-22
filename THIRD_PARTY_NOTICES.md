@@ -27,6 +27,7 @@ quizzes (`public/samples/island.svg`). Emoji are rendered by the user's system f
 | socket.io / socket.io-client | MIT |
 | react / react-dom | MIT |
 | qrcode | MIT |
+| fflate | MIT |
 | @modelcontextprotocol/sdk | MIT |
 | zod | MIT |
 

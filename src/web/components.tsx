@@ -1,3 +1,4 @@
+import { mediaSrc } from "./local";
 import {
   AVATARS,
   type PinArea,
@@ -388,7 +389,7 @@ export function PinImage({
       onClick={click}
     >
       <img
-        src={src}
+        src={mediaSrc(src)}
         alt=""
         draggable={false}
         onLoad={(e) => {
@@ -540,7 +541,7 @@ export function QuestionMedia({
   return (
     <>
       <img
-        src={q.image}
+        src={mediaSrc(q.image)}
         alt=""
         className={`q-image zoom-in ${reveal ? "reveal-effect" : ""}`}
         style={reveal ? { animationDuration: `0.6s, ${revealMs}ms` } : undefined}
@@ -568,7 +569,7 @@ function AudioClip({ clip }: { clip: { url: string; start: number; end: number }
       </button>
       <audio
         ref={ref}
-        src={`${clip.url}${range}`}
+        src={`${mediaSrc(clip.url)}${range}`}
         autoPlay
         onPlay={() => setPlayingNow(true)}
         onPause={() => setPlayingNow(false)}

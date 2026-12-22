@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AI_QUESTION_TYPES, DEFAULT_OPTIONS, MUSIC, THEMES, type AiGenerateInput, type StorageUsage, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
+import { OPEN_RESULT_DAYS, AI_QUESTION_TYPES, DEFAULT_OPTIONS, MUSIC, THEMES, type AiGenerateInput, type StorageUsage, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio } from '../audio';
 import { formatBytes, LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
@@ -9,6 +9,8 @@ import { useI18n } from '../i18n';
 const COFFEE_URL = 'https://buymeacoffee.com/christophergittner';
 import { go } from '../App';
 import { UserMenu, useUser } from './Login';
+import { collectChallenges, mediaSrc, sendCopy, syncFolder } from '../local';
+import { LocalStoragePanel } from './Local';
 
 export function Library() {
   const { t } = useI18n();
@@ -27,12 +29,27 @@ export function Library() {
   }, [quizzes]);
   const [generating, setGenerating] = useState(false);
   useEffect(() => {
-    void api.config().then((c) => setAiReady(!!c.ai)).catch(() => undefined);
+    void api
+      .config()
+      .then((c) => {
+        setAiReady(!!c.ai && !user.local);
+        setChallengeDays(user.local ? c.open?.challengeDays ?? 0 : undefined);
+      })
+      .catch(() => undefined);
   }, []);
+  /** Longest challenge without an account; undefined = no limit, 0 = not offered. */
+  const [challengeDays, setChallengeDays] = useState<number | undefined>(user.local ? 0 : undefined);
 
   const load = () => api.quizzes().then(setQuizzes).catch((e) => setError(e.message));
   useEffect(() => {
-    void load();
+    void (async () => {
+      await load();
+      if (!user.local) return;
+      await syncFolder().catch(() => undefined);
+      await load();
+      // Results of challenges are only on the server for a while.
+      await collectChallenges().catch(() => undefined);
+    })();
   }, []);
 
   const create = async () => {
@@ -53,23 +70,23 @@ export function Library() {
   const shown = quizzes?.filter((q) => filter === 'all' || (filter === 'mine' ? q.mine : !q.mine));
 
   const exportQuiz = async (id: string) => {
-    const q = await api.quiz(id);
-    const blob = new Blob([JSON.stringify(q, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${q.title.replace(/[^\p{L}\p{N}]+/gu, '-')}.blitzwit.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    try {
+      await api.exportQuiz(id);
+      if (user.local) await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   const importQuiz = async (file: File) => {
+    setError('');
     try {
-      const data = JSON.parse(await file.text());
-      await api.createQuiz(data);
-      await load();
-    } catch {
-      setError('lib.importFailed');
+      await api.importQuiz(file);
+    } catch (e) {
+      const key = (e as Error).message;
+      setError(/^(error|local)\./.test(key) ? key : 'lib.importFailed');
     }
+    await load();
   };
 
   return (
@@ -110,7 +127,7 @@ export function Library() {
           <input
             ref={fileRef}
             type="file"
-            accept=".json,application/json"
+            accept=".blitzwit,.zip,.json,application/json,application/zip"
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -129,13 +146,14 @@ export function Library() {
         </div>
       </div>
       {generating && <GenerateDialog ready={aiReady} admin={user.role === 'admin'} onClose={() => setGenerating(false)} />}
-      <div className="seg" role="tablist">
+      {user.local && <LocalStoragePanel unsaved={quizzes?.filter((q) => !q.backedUp).length ?? 0} onChange={load} />}
+      {!user.local && <div className="seg" role="tablist">
         {(['all', 'mine', 'shared'] as const).map((f) => (
           <button key={f} role="tab" aria-selected={filter === f} className={`seg-btn ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
             {t(`lib.filter.${f}`)}
           </button>
         ))}
-      </div>
+      </div>}
       {error && <p className="error">{t(error)}</p>}
       {!shown ? (
         <p>{t('common.loading')}</p>
@@ -145,10 +163,15 @@ export function Library() {
         <div className="quiz-grid">
           {shown.map((q, i) => (
             <div key={q.id} className="card quiz-card pop-in" style={{ animationDelay: `${i * 40}ms` }}>
-              <div className={`quiz-cover swatch-${q.theme}`} style={q.cover ? { backgroundImage: `url(${q.cover})` } : undefined}>
+              <div className={`quiz-cover swatch-${q.theme}`} style={q.cover ? { backgroundImage: `url(${mediaSrc(q.cover)})` } : undefined}>
                 <span className="pill">
                   {q.questionCount} {t('lib.questions')}
                 </span>
+                {q.backedUp === false && (
+                  <span className="pill pill-warn" title={t('local.unsavedHint')}>
+                    ⚠ {t('local.unsaved')}
+                  </span>
+                )}
                 {q.shared && <span className="pill pill-share">🤝 {t('lib.shared')}</span>}
               </div>
               <h3>{q.title}</h3>
@@ -158,9 +181,11 @@ export function Library() {
                 <button className="btn btn-primary" onClick={() => setHosting(q)}>
                   ▶ {t('lib.host')}
                 </button>
-                <button className="btn" onClick={() => setAssigning(q)}>
-                  🏁 {t('lib.assign')}
-                </button>
+                {challengeDays !== 0 && (
+                  <button className="btn" onClick={() => setAssigning(q)}>
+                    🏁 {t('lib.assign')}
+                  </button>
+                )}
                 <a className="btn" href={`#/edit/${q.id}`}>
                   {canEdit(q) ? `✎ ${t('lib.edit')}` : `👁 ${t('lib.view')}`}
                 </a>
@@ -170,7 +195,7 @@ export function Library() {
                 <button className="btn" title={t('lib.export')} onClick={() => exportQuiz(q.id)}>
                   <ToolIcon name="download" />
                 </button>
-                {q.mine && (
+                {q.mine && !user.local && (
                   <button className={`btn ${q.shared ? 'on' : ''}`} title={t(q.shared ? 'lib.unshare' : 'lib.share')} onClick={() => toggleShare(q)}>
                     <ToolIcon name="share" />
                   </button>
@@ -180,7 +205,7 @@ export function Library() {
                     className="btn btn-danger"
                     title={t('common.delete')}
                     onClick={() => {
-                      if (confirm(t('common.confirmDelete'))) void api.deleteQuiz(q.id).then(load);
+                      if (confirm(t(user.local ? 'local.deleteConfirm' : 'common.confirmDelete'))) void api.deleteQuiz(q.id).then(load);
                     }}
                   >
                     <ToolIcon name="trash" />
@@ -192,7 +217,7 @@ export function Library() {
         </div>
       )}
       {hosting && <HostOptions quiz={hosting} onClose={() => setHosting(undefined)} />}
-      {assigning && <AssignDialog quiz={assigning} onClose={() => setAssigning(undefined)} />}
+      {assigning && <AssignDialog quiz={assigning} maxDays={challengeDays} onClose={() => setAssigning(undefined)} />}
       <footer className="host-footer">
         <a className="coffee-link" href={COFFEE_URL} target="_blank" rel="noopener noreferrer">
           ☕ {t('lib.coffee')}
@@ -265,15 +290,24 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
     </button>
   );
 
+  const { user } = useUser();
+  const [sent, setSent] = useState<number>();
   const start = async () => {
     stopPreview();
     setBusy(true);
+    setError('');
     localStorage.setItem('bw.hostOptions', JSON.stringify(opts));
     const s = connect(true);
-    const res = await emitAck<{ ok: true; pin: string; hostToken: string } | { ok: false; error: string }>(s, 'host:create', {
-      quizId: quiz.id,
-      options: opts,
-    });
+    type Created = { ok: true; pin: string; hostToken: string } | { ok: false; error: string };
+    let res: Created;
+    try {
+      res = user.local
+        ? await emitAck<Created>(s, 'host:createOpen', { ...(await sendCopy(quiz.id, setSent)), options: opts })
+        : await emitAck<Created>(s, 'host:create', { quizId: quiz.id, options: opts });
+    } catch (e) {
+      res = { ok: false, error: (e as Error).message };
+    }
+    setSent(undefined);
     s.disconnect();
     setBusy(false);
     if (!res.ok) return setError(res.error);
@@ -377,30 +411,33 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
           {t('common.cancel')}
         </button>
         <button className="btn btn-primary" disabled={busy} onClick={start}>
-          ▶ {t('host.start')}
+          ▶ {sent === undefined ? t('host.start') : t('local.sending', { n: Math.round(sent * 100) })}
         </button>
       </div>
     </Modal>
   );
 }
 
-function defaultDeadline(): string {
-  const d = new Date(Date.now() + 7 * 24 * 3600_000);
+function localInput(days: number): string {
+  const d = new Date(Date.now() + days * 24 * 3600_000);
   d.setMinutes(0, 0, 0);
   // datetime-local wants local time without zone.
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function AssignDialog({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void }) {
+function AssignDialog({ quiz, maxDays, onClose }: { quiz: QuizSummary; maxDays?: number; onClose: () => void }) {
   const { t } = useI18n();
-  const [deadline, setDeadline] = useState(defaultDeadline);
+  const [deadline, setDeadline] = useState(() => localInput(Math.min(7, maxDays ?? 7)));
   const [error, setError] = useState('');
   const [link, setLink] = useState('');
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState(false);
 
+  const [busy, setBusy] = useState(false);
   const create = async () => {
+    setBusy(true);
+    setError('');
     try {
       const res = await api.createChallenge(quiz.id, new Date(deadline).toISOString());
       const url = `${await publicBaseUrl()}/#/c/${res.id}`;
@@ -408,6 +445,8 @@ function AssignDialog({ quiz, onClose }: { quiz: QuizSummary; onClose: () => voi
       setQr(url);
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -420,14 +459,15 @@ function AssignDialog({ quiz, onClose }: { quiz: QuizSummary; onClose: () => voi
         <>
           <label className="field">
             {t('assign.deadline')}
-            <input className="input" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+            <input className="input" type="datetime-local" max={maxDays ? localInput(maxDays) : undefined} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
           </label>
+          {maxDays !== undefined && <p className="muted small">{t('local.assignHint', { days: maxDays, keep: OPEN_RESULT_DAYS })}</p>}
           {error && <p className="error">{t(error)}</p>}
           <div className="row end">
             <button className="btn" onClick={onClose}>
               {t('common.cancel')}
             </button>
-            <button className="btn btn-primary" onClick={create}>
+            <button className="btn btn-primary" disabled={busy} onClick={create}>
               {t('assign.create')}
             </button>
           </div>

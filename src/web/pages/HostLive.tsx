@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import { customMusicId, isScored, type HostView, type LeaderEntry, type PublicQuestion, type RevealData, type TeamEntry } from '../../shared/types';
+import { customMusicId, isScored, type HostView, type LeaderEntry, type PublicQuestion, type Report, type RevealData, type TeamEntry } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { audio, type Track } from '../audio';
 import {
@@ -23,6 +23,7 @@ import {
   WordCloud,
 } from '../components';
 import { useI18n } from '../i18n';
+import { saveLocalReport } from '../local';
 import { go } from '../App';
 import { BADGE_ICONS, formatNum } from './Play';
 
@@ -50,6 +51,8 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
       if (!res.ok) setLost(true);
     });
     s.on('host:state', (v: HostView) => setView(v));
+    // Hosted without an account: the server doesn't keep the results, this browser does.
+    s.on('host:report', (r: Report) => void saveLocalReport(r).catch(() => setError('local.reportFailed')));
     s.on('tv:closed', () => setLost(true));
     return () => {
       s.disconnect();
@@ -213,6 +216,7 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
       {view.phase === 'vote' && <VoteScreen view={view} onNext={next} />}
       {view.phase === 'reveal' && <RevealScreen view={view} onNext={next} />}
       {view.phase === 'scoreboard' && <Scoreboard entries={view.leaderboard} teams={view.teams} onNext={next} />}
+      {view.phase === 'podium' && error && <p className="error">{t(error)}</p>}
       {view.phase === 'podium' && (
         <Podium
           view={view}

@@ -33,6 +33,10 @@ browser, so there are no audio files and no third-party audio licenses.
 - **Themes and music**: six colour themes per quiz and three lobby music styles.
 - **Accounts**: admins and hosts, each with their own library. Share quizzes with all hosts;
   others can host or duplicate a shared quiz, only the owner (or an admin) can edit it.
+- **Hosting without an account** (off by default): anyone can create and host quizzes. The quizzes
+  stay on the presenter's computer, in a folder or in the browser; the server only keeps a copy
+  during a game or challenge.
+- **Quiz files**: export and import a quiz with its pictures and sounds as one `.blitzwit` file.
 - **Sign-in options**: username/email + password, **passkeys**, **single sign-on** (any OpenID
   Connect provider: Google, Microsoft, Authentik, Keycloak, ...). Optional **email sign-up**
   with confirmation link and password reset once you add an SMTP server, and optional
@@ -192,11 +196,36 @@ If strangers will use your instance, Settings has what you need on the app side:
 - **Storage limits**: upload storage per host (default 100 MB, adjustable per user on the Users
   page), quizzes per host (default 200) and uploads per hour (default 60). Admins are not
   limited. Unused uploads are deleted once a day, including those of deleted accounts.
+- **Hosting without an account**: see below. It needs almost no disk space.
 - **No external AI calls**: set `AI_GENERATOR=off` if you don't want the server to send quiz
   topics or texts to an AI provider.
 
 Blitzwit uses no tracking, cookies or third-party fonts or CDNs. It stores the login token in the
 browser's local storage. You still have to write the legal texts yourself. This is not legal advice.
+
+## Hosting without an account
+
+Turn it on under **⚙️ Settings → Hosting without an account**. Visitors then see "Start without an
+account" on the host page.
+
+- **Where quizzes live**: in the browser's storage. In Chrome and Edge on a computer, presenters can
+  pick a folder instead: every quiz is one `.blitzwit` file there, plus `reports/` and
+  `question-bank.zip`. Changes made in the folder are picked up when the library opens. If a file
+  was changed elsewhere and in the browser, both versions are kept. Folder access needs HTTPS (or
+  `localhost`).
+- **During a game** the server keeps a copy in `DATA_DIR/live`. It is deleted when the game closes
+  and on every restart. The report goes to the presenter's browser and is not stored on the server.
+- **Self-paced challenges** stay in the database and `DATA_DIR/live-challenges` until 7 days after
+  their deadline. The presenter's browser fetches the results when they open their library.
+- **Limits**: 50 MB per game, 2 GB for everything together, 60 starts per hour and IP address,
+  challenges up to 7 days. All can be changed. One address can run 20 games at the same time.
+- **Content reports** keep the text of the reported quiz (not its pictures), because the server
+  doesn't store the quiz. Admins can end the game or delete the challenge from the report.
+- Behind a reverse proxy, set `TRUST_PROXY` (otherwise all visitors share one limit) and allow
+  request bodies of 10 MB (nginx: `client_max_body_size 10m;`).
+- Your privacy policy should mention that quizzes, nicknames and answers are processed during games.
+
+A `.blitzwit` file is a zip with `quiz.json` and a `media/` folder.
 
 ## Development
 

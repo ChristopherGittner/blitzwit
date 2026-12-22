@@ -100,7 +100,7 @@ const str = (v: unknown, max: number, fallback = ''): string =>
 /** Media URLs: own uploads/samples or http(s) only; anything else (javascript:, data:, CSS tricks) is dropped. */
 export const safeMediaUrl = (v: unknown): string | undefined => {
   const u = str(v, 500).trim();
-  return /^(\/uploads\/|\/samples\/|https?:\/\/)[^\s"'()<>\\]*$/i.test(u) ? u : undefined;
+  return /^(\/uploads\/|\/samples\/|\/local\/|https?:\/\/)[^\s"'()<>\\]*$/i.test(u) ? u : undefined;
 };
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;

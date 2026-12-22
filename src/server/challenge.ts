@@ -18,6 +18,7 @@ import {
   type User,
 } from '../shared/types.js';
 import { cleanName, shuffle, shuffleNotIdentity, validAnswerShape } from './game.js';
+import { keyMatches } from './open.js';
 import { canEdit, type Store } from './store.js';
 
 /** Grace period for network latency when enforcing time limits. */
@@ -58,10 +59,11 @@ export class Challenges {
 
   private async persist(c: Challenge): Promise<void> {
     this.store.saveChallenge(c);
-    this.store.saveReport(toReport(c));
+    // Without an account the results belong to the presenter's browser, which fetches them (see openReport).
+    if (!c.open) this.store.saveReport(toReport(c));
   }
 
-  async create(quiz: Quiz, deadline: Date, opts: Partial<Challenge['options']>, ownerId: string): Promise<Challenge> {
+  async create(quiz: Quiz, deadline: Date, opts: Partial<Challenge['options']>, ownerId: string | undefined, open?: Challenge['open']): Promise<Challenge> {
     // Buzzer rounds need a host to judge, so they are left out of self-paced challenges.
     const questions = quiz.questions.filter((q) => !LIVE_ONLY_TYPES.includes(q.type)).map(playableQuestion);
     const c: Challenge = {
@@ -77,6 +79,7 @@ export class Challenges {
       shuffles: questions.map((q) => makeShuffle(q, opts.shuffleAnswers === true, shuffle, shuffleNotIdentity)),
       players: [],
       ownerId,
+      ...(open ? { open } : {}),
     };
     this.cache.set(c.id, c);
     await this.persist(c);
@@ -84,18 +87,9 @@ export class Challenges {
   }
 
   async list(user: User): Promise<ChallengeSummary[]> {
-    const all = this.store.listChallenges(user);
+    const all = this.store.listChallenges(user).filter((c) => !c.open);
     return all
-      .map((c) => this.cache.get(c.id) ?? c)
-      .map((c) => ({
-        id: c.id,
-        quizTitle: c.quiz.title,
-        createdAt: c.createdAt,
-        deadline: c.deadline,
-        playerCount: c.players.length,
-        finishedCount: c.players.filter((p) => p.finished).length,
-        open: isOpen(c),
-      }))
+      .map((c) => summary(this.cache.get(c.id) ?? c))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
@@ -119,6 +113,46 @@ export class Challenges {
       c.deadline = new Date().toISOString();
       await this.persist(c);
     });
+  }
+
+  // ---------- started without an account: managed with a key instead of a user ----------
+
+  private async openChallenge(id: string, key: string): Promise<Challenge> {
+    const c = await this.load(id);
+    if (!c.open || !keyMatches(key, c.open.keyHash)) throw new ChallengeError('error.notFound');
+    return c;
+  }
+
+  async openStatus(id: string, key: string): Promise<ChallengeSummary | undefined> {
+    try {
+      return summary(await this.openChallenge(id, key));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async openReport(id: string, key: string): Promise<Report> {
+    return toReport(await this.openChallenge(id, key));
+  }
+
+  async openClose(id: string, key: string): Promise<void> {
+    await this.openChallenge(id, key);
+    await this.withLock(id, async () => {
+      const c = await this.load(id);
+      c.deadline = new Date().toISOString();
+      await this.persist(c);
+    });
+  }
+
+  async openRemove(id: string, key: string): Promise<void> {
+    await this.openChallenge(id, key);
+    this.dropOpen(id);
+  }
+
+  /** Deletes an account-less challenge, whoever asks. */
+  dropOpen(id: string): void {
+    this.cache.delete(id);
+    this.store.deleteChallenge(id);
   }
 
   async info(id: string): Promise<ChallengeInfo> {
@@ -320,6 +354,16 @@ function solution(q: Question): string | undefined {
 export function publicQuestion(q: Question, shuffleMap: number[]): PublicQuestion {
   return toPublicQuestion(q, shuffleMap);
 }
+
+const summary = (c: Challenge): ChallengeSummary => ({
+  id: c.id,
+  quizTitle: c.quiz.title,
+  createdAt: c.createdAt,
+  deadline: c.deadline,
+  playerCount: c.players.length,
+  finishedCount: c.players.filter((p) => p.finished).length,
+  open: isOpen(c),
+});
 
 export function toReport(c: Challenge): Report {
   const ranks = rank(c);

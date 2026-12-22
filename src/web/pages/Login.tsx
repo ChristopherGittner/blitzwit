@@ -4,6 +4,7 @@ import type { AppConfig, User } from '../../shared/types';
 import { api, ApiError, session, type MaybeLogin } from '../api';
 import { Logo, LangSwitch } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
+import { enterLocal, isLocal, leaveLocal, LOCAL_USER } from '../local';
 import { go, queryParam } from '../App';
 
 type State = { kind: 'checking' } | { kind: 'setup' } | { kind: 'login'; cfg: AppConfig } | { kind: 'ok'; user: User };
@@ -18,24 +19,29 @@ export function useUser() {
 }
 
 export async function logout() {
+  const wasLocal = isLocal();
   try {
     await api.logout();
   } catch {
     /* the session may already be gone */
   }
+  leaveLocal();
   session.clear();
-  go('/');
+  // Already on #/login: the address doesn't change, so load the page again.
+  if (wasLocal && window.location.hash === '#/login') window.location.reload();
+  else go(wasLocal ? '/login' : '/');
 }
 
 const passkeysSupported = () => typeof window !== 'undefined' && !!window.PublicKeyCredential && window.isSecureContext;
 
-export function RequireUser({ children, admin = false }: { children: () => ReactNode; admin?: boolean }) {
+export function RequireUser({ children, admin = false }: { children: (user: User) => ReactNode; admin?: boolean }) {
   const [state, setState] = useState<State>({ kind: 'checking' });
   const { t } = useI18n();
 
   useEffect(() => {
     let alive = true;
     (async () => {
+      if (isLocal() && !admin) return setState({ kind: 'ok', user: LOCAL_USER });
       let cfg: AppConfig | undefined;
       try {
         cfg = await api.config();
@@ -54,13 +60,20 @@ export function RequireUser({ children, admin = false }: { children: () => React
   }, []);
 
   const signedIn = (token: string, user: User) => {
+    leaveLocal();
     session.set(token);
     setState({ kind: 'ok', user });
   };
 
   if (state.kind === 'checking') return <div className="center-screen">{t('common.loading')}</div>;
   if (state.kind === 'setup') return <SetupForm onDone={signedIn} />;
-  if (state.kind === 'login') return <AuthScreen cfg={state.cfg} onDone={signedIn} />;
+  if (state.kind === 'login') {
+    const startLocal = () => {
+      enterLocal();
+      setState({ kind: 'ok', user: LOCAL_USER });
+    };
+    return <AuthScreen cfg={state.cfg} onDone={signedIn} onLocal={startLocal} />;
+  }
   if (admin && state.user.role !== 'admin') {
     return (
       <div className="center-screen">
@@ -74,7 +87,7 @@ export function RequireUser({ children, admin = false }: { children: () => React
     );
   }
   return (
-    <UserContext.Provider value={{ user: state.user, setUser: (user) => setState({ kind: 'ok', user }) }}>{children()}</UserContext.Provider>
+    <UserContext.Provider value={{ user: state.user, setUser: (user) => setState({ kind: 'ok', user }) }}>{children(state.user)}</UserContext.Provider>
   );
 }
 
@@ -134,7 +147,7 @@ function SetupForm({ onDone }: { onDone: (token: string, user: User) => void }) 
 
 type Mode = 'login' | 'register' | 'registered' | 'forgot' | 'forgotSent';
 
-function AuthScreen({ cfg, onDone }: { cfg: AppConfig; onDone: (token: string, user: User) => void }) {
+function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: string, user: User) => void; onLocal: () => void }) {
   const { t, lang } = useI18n();
   const [mode, setMode] = useState<Mode>('login');
   const [login, setLogin] = useState('');
@@ -272,11 +285,23 @@ function AuthScreen({ cfg, onDone }: { cfg: AppConfig; onDone: (token: string, u
   const showPasskey = a.passkeys && passkeysSupported();
   return (
     <AuthFrame>
+      {cfg.open && (
+        <div className="stack open-start">
+          <h2>{t('local.startTitle')}</h2>
+          <p className="muted">{t('local.startIntro')}</p>
+          <button className="btn btn-primary btn-big" onClick={onLocal}>
+            🚀 {t('local.start')}
+          </button>
+          <div className="or-line">
+            <span>{t('auth.or')}</span>
+          </div>
+        </div>
+      )}
       <form className="stack" onSubmit={doLogin}>
         <h2>{t('login.title')}</h2>
         <input
           className="big-input"
-          autoFocus
+          autoFocus={!cfg.open}
           autoComplete="username webauthn"
           placeholder={t('auth.usernameOrEmail')}
           value={login}
@@ -344,6 +369,7 @@ export function AuthLanding({ kind }: { kind: 'verify' | 'reset' | 'sso' }) {
 
   const finish = (res: MaybeLogin) => {
     if ('token' in res) {
+      leaveLocal();
       session.set(res.token);
       go('/host');
     } else if ('awaitingApproval' in res) setState('approval');
@@ -402,6 +428,13 @@ export function AuthLanding({ kind }: { kind: 'verify' | 'reset' | 'sso' }) {
 export function UserMenu() {
   const { t } = useI18n();
   const { user } = useUser();
+  if (user.local) {
+    return (
+      <button className="btn" onClick={() => void logout()}>
+        👤 {t('login.submit')}
+      </button>
+    );
+  }
   return (
     <>
       <a className="btn" href="#/account" title={t('user.account')}>

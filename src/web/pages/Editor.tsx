@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_CHOICES, MAX_ITEMS, newQuestion, randomId, TIME_LIMITS, validateForPlay, withTypeDefaults } from '../../shared/quiz';
 import { IMAGE_TYPES, isScored, OPINION_TYPES, QUESTION_TYPES, SCORED_TYPES, THEMES, type Question, type QuestionType, type Quiz } from '../../shared/types';
 import { api, type EditableQuiz } from '../api';
 import { go } from '../App';
 import { choiceLabel, LangSwitch, Logo, PinImage, Shape, TILE_COLORS, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
+import { isLocal, mediaSrc } from '../local';
 import { BankPicker, SaveToBank } from './Bank';
 
 const TYPE_ICONS: Record<QuestionType, string> = {
@@ -42,6 +43,7 @@ export function Editor({ id }: { id: string }) {
   const [sel, setSel] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [bankOpen, setBankOpen] = useState(false);
 
   useEffect(() => {
@@ -57,11 +59,39 @@ export function Editor({ id }: { id: string }) {
   const save = useCallback(async () => {
     if (!quiz) return;
     if (quiz.readOnly) return;
-    const saved = await api.saveQuiz(quiz);
+    let saved: Quiz;
+    try {
+      saved = await api.saveQuiz(quiz);
+    } catch (e) {
+      setSaveError((e as Error).message);
+      return;
+    }
+    setSaveError('');
     setQuiz((q) => ({ ...saved, readOnly: q?.readOnly, ownerName: q?.ownerName }));
     setDirty(false);
     setStatus('common.saved');
   }, [quiz]);
+
+  // On this computer saving costs nothing, so do it whenever typing pauses. The editor keeps its own
+  // state: replacing it with the saved copy would drop what was typed in the meantime.
+  const latest = useRef(quiz);
+  latest.current = quiz;
+  useEffect(() => {
+    if (!quiz || !dirty || !isLocal()) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        await api.saveQuiz(quiz);
+        setSaveError('');
+        if (latest.current === quiz) {
+          setDirty(false);
+          setStatus('common.saved');
+        }
+      } catch (e) {
+        setSaveError((e as Error).message);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [quiz, dirty]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -121,6 +151,7 @@ export function Editor({ id }: { id: string }) {
           onChange={(e) => update((z) => ({ ...z, title: e.target.value }))}
         />
         <div className="row">
+          {saveError && <span className="error">{t(saveError)}</span>}
           {dirty ? <span className="muted">{t('edit.unsaved')}</span> : status && <span className="ok">✔ {t(status)}</span>}
           <LangSwitch />
           {readOnly ? (
@@ -386,7 +417,7 @@ function QuestionEditor({
                 )}
               </div>
             ) : (
-              <img src={q.image} alt="" />
+              <img src={mediaSrc(q.image)} alt="" />
             )}
             <div className="stack">
               <button className="btn small" onClick={() => set('image', undefined)}>
@@ -496,7 +527,7 @@ function QuestionEditor({
           </div>
           {q.audio && (
             <div className="row wrap">
-              <audio controls preload="none" src={q.audio.url} />
+              <audio controls preload="none" src={mediaSrc(q.audio.url)} />
               <label className="field-inline">
                 {t('edit.videoStart')}
                 <input className="input" style={{ width: 80 }} type="number" min={0} value={q.audio.start} onChange={(e) => set('audio', { ...q.audio!, start: Number(e.target.value) })} />

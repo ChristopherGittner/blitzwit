@@ -23,6 +23,12 @@ own way. ✅ = done, then phases in suggested order.
 - SQLite storage, admin/host accounts, per-user libraries, quiz sharing
 - MCP endpoint with per-user API tokens for AI agents
 
+## ✅ v0.5 – Hosting without an account (done)
+
+- Quizzes, question bank and reports on the presenter's computer (browser storage or a real folder)
+- Temporary server copy during games and challenges, with size and rate limits
+- `.blitzwit` quiz files with pictures and sounds
+
 ## Phase 3 – Still open from the premium list
 
 - **Audio** questions (upload a clip)

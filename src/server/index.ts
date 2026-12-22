@@ -22,6 +22,10 @@ import {
   type LimitSettings,
   type StorageUsage,
   type GameOptions,
+  DEFAULT_OPEN_HOSTING,
+  OPEN_RESULT_DAYS,
+  type OpenHostingSettings,
+  type Report,
   type MusicId,
   type Quiz,
   type User,
@@ -33,6 +37,8 @@ import { ChallengeError, Challenges } from './challenge.js';
 import { mcpHandler } from './mcp.js';
 import { createAuth } from './auth.js';
 import { createAi } from './ai.js';
+import { hashKey, OpenFiles } from './open.js';
+import { quizAsText, sniffAudio, sniffImage } from '../shared/media.js';
 import helmet from 'helmet';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import proxyaddr from 'proxy-addr';
@@ -40,7 +46,7 @@ import * as V from './schemas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data');
-const VERSION = process.env.npm_package_version ?? '0.4.0';
+const VERSION = process.env.npm_package_version ?? '0.5.0';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // dist/server/server/index.js -> dist/web
 const WEB_DIR = process.env.WEB_DIR ?? path.resolve(here, '../../web');
@@ -48,6 +54,9 @@ const WEB_DIR = process.env.WEB_DIR ?? path.resolve(here, '../../web');
 const store = new Store(DATA_DIR);
 await store.init();
 const challenges = new Challenges(store);
+const openSettings = (): OpenHostingSettings => ({ ...DEFAULT_OPEN_HOSTING, ...(store.getSetting<Partial<OpenHostingSettings>>('openHosting') ?? {}) });
+const openFiles = new OpenFiles(DATA_DIR, openSettings);
+await openFiles.init(store.listOpenChallenges().map((c) => c.open!.media));
 
 // Optional bootstrap: create the first admin from env vars (handy for automated deployments).
 if (store.userCount() === 0 && process.env.ADMIN_PASSWORD) {
@@ -200,7 +209,8 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'"],
         // Quiz images may be external http(s) links.
         imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
-        mediaSrc: ["'self'", 'https:', 'http:'],
+        // blob: = sounds of quizzes stored on the presenter's own computer.
+        mediaSrc: ["'self'", 'blob:', 'https:', 'http:'],
         // Vite inlines the small font files as data: URLs.
         fontSrc: ["'self'", 'data:'],
         connectSrc: ["'self'"],
@@ -224,6 +234,8 @@ app.use((_req, res, next) => {
 
 app.get('/api/config', (_req, res) => {
   const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready(), legal: legalPagesWithText() };
+  const open = openSettings();
+  if (open.enabled) cfg.open = { gameMb: open.gameMb, challengeDays: open.challengeDays };
   res.json(cfg);
 });
 
@@ -519,14 +531,6 @@ api.delete(
 
 // --- uploads ---
 
-function sniffImage(b: Buffer): string | undefined {
-  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
-  if (b.subarray(0, 6).toString('latin1') === 'GIF87a' || b.subarray(0, 6).toString('latin1') === 'GIF89a') return 'gif';
-  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
-  return undefined;
-}
-
 const IMAGE_TYPES: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -609,9 +613,12 @@ pub.post('/report', V.body(V.contentReportSchema), (req, res) => {
   contentReportLimit.hit(ip);
   const b = req.body as { pin?: string; challenge?: string; reason: ContentReportReason; details: string; contact: string; website?: string };
   if (b.website) return res.json({ ok: true }); // honeypot: pretend it worked
-  const quizId = b.pin ? games.get(b.pin)?.quiz.id : store.getChallenge(b.challenge!)?.quiz.id;
-  if (!quizId) return res.status(404).json({ error: 'report.gone' });
-  store.addContentReport({ quizId, source: b.pin ? 'live' : 'challenge', reason: b.reason, details: b.details.trim(), contact: b.contact.trim() });
+  const challenge = b.pin ? undefined : store.getChallenge(b.challenge!);
+  const quiz = b.pin ? games.get(b.pin)?.quiz : challenge?.quiz;
+  if (!quiz) return res.status(404).json({ error: 'report.gone' });
+  // The server forgets quizzes hosted without an account, so the report keeps their text.
+  const notStored = b.pin ? openGames.has(b.pin) : !!challenge?.open;
+  store.addContentReport({ quizId: quiz.id, ...(notStored ? { content: quizAsText(quiz), ref: b.pin ?? b.challenge } : {}), source: b.pin ? 'live' : 'challenge', reason: b.reason, details: b.details.trim(), contact: b.contact.trim() });
   res.json({ ok: true });
 });
 pub.get('/challenge/:id', playRoute((req) => challenges.info(String(req.params.id))));
@@ -630,6 +637,121 @@ pub.post(
 );
 
 app.use('/api/play', pub);
+
+// --- hosting without an account: the quiz stays on the presenter's computer ---
+
+const openApi = express.Router();
+const openStartLimit = { per: -1, lim: limiter(1, 1) };
+const requireOpen = (_req: Request, res: Response, next: NextFunction) => {
+  if (!openSettings().enabled) return res.status(403).json({ error: 'error.openClosed' });
+  next();
+};
+openApi.get('/soundtracks', requireOpen, (_req, res) => res.json(store.listSoundtracks()));
+
+/** Step 1: the quiz itself plus the list of files it needs. */
+openApi.post(
+  '/prepare',
+  requireOpen,
+  (req, res, next) => {
+    const per = openSettings().gamesPerHour;
+    if (openStartLimit.per !== per) Object.assign(openStartLimit, { per, lim: limiter(per, 3600_000) });
+    const ip = ipOf(req);
+    if (openStartLimit.lim.blocked(ip)) return res.status(429).json({ error: 'error.tooManyOpenGames' });
+    openStartLimit.lim.hit(ip);
+    next();
+  },
+  express.json({ limit: '2mb' }),
+  V.body(V.openPrepareSchema),
+  wrap(async (req, res) => {
+    const quiz = sanitizeQuiz(req.body.quiz);
+    if (validateForPlay(quiz).length > 0) return res.status(400).json({ error: 'error.quizInvalid' });
+    res.status(201).json(await openFiles.prepare(quiz, req.body.files));
+  }),
+);
+
+/** Step 2: every file, one request each. */
+openApi.put(
+  '/:id/media/:name',
+  requireOpen,
+  (req, res, next) => {
+    if (!openFiles.expects(String(req.params.id), tokenFrom(req) ?? '', String(req.params.name))) return res.status(404).json({ error: 'error.notFound' });
+    next();
+  },
+  express.raw({ type: () => true, limit: '10mb' }),
+  wrap(async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: 'error.badMedia' });
+    await openFiles.put(String(req.params.id), tokenFrom(req) ?? '', String(req.params.name), req.body);
+    res.status(204).end();
+  }),
+);
+
+/** Step 3a: a self-paced challenge (step 3b, a live game, is the socket event host:createOpen). */
+openApi.post(
+  '/:id/challenge',
+  requireOpen,
+  express.json({ limit: '16kb' }),
+  V.body(V.openChallengeSchema),
+  wrap(async (req, res) => {
+    const days = openSettings().challengeDays;
+    const deadline = new Date(req.body.deadline);
+    if (Number.isNaN(deadline.getTime()) || deadline.getTime() < Date.now() + 60_000) return res.status(400).json({ error: 'error.badDeadline' });
+    // One hour of tolerance for clocks that are a little off.
+    if (deadline.getTime() > Date.now() + days * 86_400_000 + 3600_000) return res.status(400).json({ error: 'error.deadlineTooLate' });
+    const id = String(req.params.id);
+    const quiz = await openFiles.claimChallenge(id, req.body.secret);
+    const key = randomId(32);
+    const c = await challenges.create(quiz, deadline, req.body.options ?? {}, undefined, { keyHash: hashKey(key), media: id });
+    openFiles.confirmChallenge(id);
+    res.status(201).json({ id: c.id, key, deadline: c.deadline });
+  }),
+);
+
+openApi.use('/challenges', express.json({ limit: '32kb' }));
+openApi.post(
+  '/challenges/status',
+  V.body(V.openStatusSchema),
+  wrap(async (req, res) => {
+    const list = await Promise.all((req.body.items as { id: string; key: string }[]).map((i) => challenges.openStatus(i.id, i.key)));
+    res.json(list.filter(Boolean));
+  }),
+);
+openApi.post('/challenges/:id/report', V.body(V.openKeySchema), wrap(async (req, res) => res.json(await challenges.openReport(String(req.params.id), req.body.key))));
+openApi.post(
+  '/challenges/:id/close',
+  V.body(V.openKeySchema),
+  wrap(async (req, res) => {
+    await challenges.openClose(String(req.params.id), req.body.key);
+    res.status(204).end();
+  }),
+);
+openApi.post(
+  '/challenges/:id/delete',
+  V.body(V.openKeySchema),
+  wrap(async (req, res) => {
+    await challenges.openRemove(String(req.params.id), req.body.key);
+    await sweepOpen();
+    res.status(204).end();
+  }),
+);
+app.use('/api/open', openApi);
+
+/** Drops stalled uploads, challenges past their result period, and files nothing uses anymore. */
+async function sweepOpen() {
+  try {
+    await openFiles.dropStalled();
+    const cutoff = Date.now() - OPEN_RESULT_DAYS * 86_400_000;
+    const media = new Set<string>();
+    for (const c of store.listOpenChallenges()) {
+      if (new Date(c.deadline).getTime() < cutoff) challenges.dropOpen(c.id);
+      else media.add(c.open!.media);
+    }
+    await openFiles.keepChallenges(media);
+  } catch (e) {
+    console.error('Cleaning up temporary quizzes failed', e);
+  }
+}
+setInterval(() => void sweepOpen(), 60_000).unref();
+
 app.use('/api', api);
 
 // --- MCP for AI agents ---
@@ -637,18 +759,6 @@ app.use('/api', api);
 // --- soundtracks (admins upload, every signed-in host can pick them) ---
 
 const MAX_SOUNDTRACK_MB = Number(process.env.MAX_SOUNDTRACK_MB) || 25;
-
-/** Detects the audio container from its first bytes. */
-function sniffAudio(b: Buffer): string | undefined {
-  const ascii = (from: number, to: number) => b.subarray(from, to).toString('latin1');
-  if (ascii(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return 'mp3';
-  if (ascii(0, 4) === 'OggS') return 'ogg';
-  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') return 'wav';
-  if (ascii(0, 4) === 'fLaC') return 'flac';
-  if (ascii(4, 8) === 'ftyp') return 'm4a';
-  if (b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'webm';
-  return undefined;
-}
 
 const AUDIO_TYPES: Record<string, string> = {
   'audio/mpeg': 'mp3',
@@ -742,6 +852,23 @@ api.put(
   }),
 );
 api.get('/admin/content-reports', requireAdmin, wrap((_req, res) => res.json(store.listContentReports())));
+/** Ends the reported game or deletes the reported challenge, for quizzes hosted without an account. */
+api.post(
+  '/admin/content-reports/:id/stop',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const r = store.listContentReports().find((x) => x.id === String(req.params.id));
+    if (!r?.ref) return res.status(404).json({ error: 'error.notFound' });
+    // PINs are reused, so check that it is still the same quiz.
+    if (r.source === 'live') {
+      if (openGames.has(r.ref) && games.get(r.ref)?.quiz.id === r.quizId) endGame(r.ref);
+    } else if (store.getChallenge(r.ref)?.open) {
+      challenges.dropOpen(r.ref);
+      await sweepOpen();
+    }
+    res.status(204).end();
+  }),
+);
 api.delete(
   '/admin/content-reports/:id',
   requireAdmin,
@@ -769,6 +896,11 @@ api.get('/admin/limits', requireAdmin, wrap((_req, res) => res.json(limitSetting
 api.put('/admin/limits', requireAdmin, V.body(V.limitSettingsSchema), wrap((req, res) => {
   store.setSetting('limits', req.body);
   res.json(limitSettings());
+}));
+api.get('/admin/open-hosting', requireAdmin, wrap((_req, res) => res.json({ settings: openSettings(), usedBytes: openFiles.usedBytes() })));
+api.put('/admin/open-hosting', requireAdmin, V.body(V.openHostingSchema), wrap((req, res) => {
+  store.setSetting('openHosting', req.body);
+  res.json({ settings: openSettings(), usedBytes: openFiles.usedBytes() });
 }));
 api.get(
   '/admin/storage',
@@ -816,6 +948,18 @@ app.use(
   }),
 );
 
+// Pictures and sounds of running account-less games and challenges. The folder id is random.
+for (const dir of [openFiles.gameDir, openFiles.challengeDir]) {
+  app.use(
+    '/live',
+    express.static(dir, {
+      maxAge: '1h',
+      dotfiles: 'deny',
+      setHeaders: (res) => res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"),
+    }),
+  );
+}
+
 app.use(
   '/music',
   express.static(store.musicDir, {
@@ -828,7 +972,7 @@ app.use(
 
 if (existsSync(WEB_DIR)) {
   app.use(express.static(WEB_DIR, { index: false, maxAge: '1h' }));
-  app.get(/^\/(?!api|socket\.io|uploads|music|mcp).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
+  app.get(/^\/(?!api|socket\.io|uploads|live\/|music|mcp).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
 }
 
 app.use((err: Error & { type?: string; status?: number }, _req: Request, res: Response, _next: NextFunction) => {
@@ -855,6 +999,11 @@ const MAX_GAMES_PER_HOST = 5;
 const MAX_SOCKETS_PER_IP = Number(process.env.MAX_SOCKETS_PER_IP ?? 100);
 const socketsPerIp = new Map<string, number>();
 const gameOwners = new Map<string, string>();
+/** Games hosted without an account: PIN -> temporary files, host address, and the report the host's browser still has to fetch. */
+const openGames = new Map<string, { files: string; ip: string; report?: Report }>();
+const MAX_OPEN_GAMES_PER_IP = 20;
+/** Part of MAX_GAMES that games without an account may use, so they can't lock out the server's own hosts. */
+const OPEN_GAMES_SHARE = 0.8;
 
 function newPin(): string {
   for (;;) {
@@ -904,8 +1053,8 @@ function soundtrackRef(value: unknown, slot: SoundtrackSlot): `custom:${string}`
   return id && store.getSoundtrack(id)?.slot === slot ? (customMusic(id) as `custom:${string}`) : undefined;
 }
 
-function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string): Game {
-  gameOwners.set(pin, ownerId);
+function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string | undefined): Game {
+  if (ownerId) gameOwners.set(pin, ownerId);
   const game = new Game(pin, quiz, options, {
     toHost: (view) => {
       io.to(`host:${pin}`).emit('host:state', view);
@@ -918,6 +1067,13 @@ function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: stri
       io.in(`player:${pin}:${id}`).socketsLeave(`player:${pin}:${id}`);
     },
     finished: (report) => {
+      const open = openGames.get(pin);
+      if (open) {
+        // Not stored here: the presenter's browser keeps it. Sent again if the host page reconnects.
+        open.report = report;
+        io.to(`host:${pin}`).emit('host:report', report);
+        return;
+      }
       try {
         store.saveReport({ ...report, ownerId });
       } catch (e) {
@@ -981,6 +1137,29 @@ io.on('connection', (socket: Socket) => {
     }
   });
 
+  socket.on('host:createOpen', async (payload: unknown, ack: unknown) => {
+    const reply = safeAck(ack);
+    try {
+      if (!openSettings().enabled) return reply({ ok: false, error: 'error.openClosed' });
+      const p = V.parsePayload(V.socketSchemas.hostCreateOpen, payload);
+      if (!p) return reply({ ok: false, error: 'error.badRequest' });
+      if (games.size >= MAX_GAMES || openGames.size >= MAX_GAMES * OPEN_GAMES_SHARE) return reply({ ok: false, error: 'error.serverBusy' });
+      if ([...openGames.values()].filter((g) => g.ip === ip).length >= MAX_OPEN_GAMES_PER_IP) return reply({ ok: false, error: 'error.tooManyOpenGames' });
+      const quiz = openFiles.claimGame(p.id, p.secret);
+      const pin = newPin();
+      openGames.set(pin, { files: p.id, ip });
+      const game = attachGame(pin, quiz, cleanOptions(p.options), undefined);
+      data.pin = pin;
+      data.isHost = true;
+      await socket.join(`host:${pin}`);
+      reply({ ok: true, pin, hostToken: game.hostToken });
+      game.broadcast();
+    } catch (e) {
+      if (!(e instanceof StoreError)) console.error(e);
+      reply({ ok: false, error: e instanceof StoreError ? e.message : 'error.generic' });
+    }
+  });
+
   socket.on('host:resume', async (payload: unknown, ack: unknown) => {
     const reply = safeAck(ack);
     const p = V.parsePayload(V.socketSchemas.hostResume, payload);
@@ -991,6 +1170,8 @@ io.on('connection', (socket: Socket) => {
     game.hostConnected = true;
     await socket.join(`host:${game.pin}`);
     reply({ ok: true });
+    const report = openGames.get(game.pin)?.report;
+    if (report) socket.emit('host:report', report);
     game.broadcast();
   });
 
@@ -1021,10 +1202,7 @@ io.on('connection', (socket: Socket) => {
   });
   socket.on('host:close', () => {
     const g = hostGame();
-    if (!g) return;
-    io.to(`player:${g.pin}`).emit('player:closed');
-    io.to(`tv:${g.pin}`).emit('tv:closed');
-    closeGame(g.pin);
+    if (g) endGame(g.pin);
   });
 
   const findGame = (pin: unknown, reply: AckFn): Game | undefined => {
@@ -1125,12 +1303,22 @@ io.on('connection', (socket: Socket) => {
   });
 });
 
+/** Tells players and TV screens that the game is over, then removes it. */
+function endGame(pin: string) {
+  io.to(`player:${pin}`).emit('player:closed');
+  io.to(`tv:${pin}`).emit('tv:closed');
+  closeGame(pin);
+}
+
 function closeGame(pin: string) {
   const g = games.get(pin);
   if (!g) return;
   g.dispose();
   games.delete(pin);
   gameOwners.delete(pin);
+  const open = openGames.get(pin);
+  openGames.delete(pin);
+  if (open) openFiles.drop(open.files).catch((e) => console.error('Deleting temporary files failed', e));
   io.in(`host:${pin}`).socketsLeave(`host:${pin}`);
 }
 
@@ -1140,9 +1328,7 @@ setInterval(() => {
   for (const g of games.values()) {
     const idle = now - g.lastActivity;
     if (idle > 3 * 3600_000 || (g.phase === 'podium' && idle > 30 * 60_000) || (!g.hostConnected && idle > 20 * 60_000)) {
-      io.to(`player:${g.pin}`).emit('player:closed');
-      io.to(`tv:${g.pin}`).emit('tv:closed');
-      closeGame(g.pin);
+      endGame(g.pin);
     }
   }
 }, 60_000).unref();

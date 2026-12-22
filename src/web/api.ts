@@ -1,4 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
+import { LOCAL_PREFIX, mapMedia, mediaUrls, MEDIA_NAME, sniffMedia } from '../shared/media';
+import { randomId } from '../shared/quiz';
 import type {
   Answer,
   ApiTokenInfo,
@@ -29,16 +31,14 @@ import type {
   Soundtrack,
   SoundtrackSlot,
   User,
+  OpenHostingSettings,
 } from '../shared/types';
+import { ApiError, req, session, type EditableQuiz } from './http';
+import { download, isLocal, localApi } from './local';
+import { packQuiz, quizFileName, unpackQuiz } from './quizfile';
 
-/** The signed-in session token, kept in this browser only. */
-export const session = {
-  get: () => localStorage.getItem('bw.token') ?? '',
-  set: (k: string) => localStorage.setItem('bw.token', k),
-  clear: () => localStorage.removeItem('bw.token'),
-};
+export { ApiError, session, type EditableQuiz };
 
-export type EditableQuiz = Quiz & { readOnly?: boolean; ownerName?: string };
 export type Login = { token: string; user: User };
 /** Verify/reset links sign you in, unless the account still waits for an admin. */
 export type MaybeLogin = Login | { awaitingApproval: true } | { ok: true };
@@ -53,41 +53,7 @@ export function publicBaseUrl(): Promise<string> {
   return publicBase;
 }
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-async function req<T>(method: string, url: string, body?: unknown, contentType = 'application/json'): Promise<T> {
-  const headers: Record<string, string> = {};
-  const token = session.get();
-  if (token) headers.authorization = `Bearer ${token}`;
-  let payload: BodyInit | undefined;
-  if (body instanceof Blob) {
-    headers['content-type'] = contentType;
-    payload = body;
-  } else if (body !== undefined) {
-    headers['content-type'] = 'application/json';
-    payload = JSON.stringify(body);
-  }
-  const res = await fetch(url, { method, headers, body: payload });
-  if (!res.ok) {
-    let msg = 'error.generic';
-    try {
-      msg = (await res.json()).error ?? msg;
-    } catch {
-      /* ignore */
-    }
-    throw new ApiError(res.status, msg);
-  }
-  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
-}
-
-export const api = {
+const remote = {
   config: () => req<AppConfig>('GET', '/api/config'),
   setup: (username: string, password: string, displayName: string) =>
     req<Login>('POST', '/api/setup', { username, password, displayName }),
@@ -132,6 +98,33 @@ export const api = {
   saveQuiz: (q: Quiz) => req<Quiz>('PUT', `/api/quizzes/${q.id}`, q),
   duplicateQuiz: (id: string) => req<Quiz>('POST', `/api/quizzes/${id}/duplicate`),
   deleteQuiz: (id: string) => req<void>('DELETE', `/api/quizzes/${id}`),
+  /** Download a quiz with its pictures and sounds as one file. */
+  exportQuiz: async (id: string) => {
+    const quiz = await req<Quiz>('GET', `/api/quizzes/${id}`);
+    const media = new Map<string, Blob>();
+    const names = new Map<string, string>();
+    for (const url of mediaUrls(quiz).filter((u) => u.startsWith('/uploads/'))) {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      const ext = sniffMedia(new Uint8Array(await blob.slice(0, 16).arrayBuffer()));
+      if (!ext) continue;
+      const own = url.slice('/uploads/'.length);
+      const name = MEDIA_NAME.test(own) && own.endsWith(`.${ext}`) ? own : `${randomId(20)}.${ext}`;
+      media.set(name, blob);
+      names.set(url, LOCAL_PREFIX + name);
+    }
+    download(await packQuiz(mapMedia(quiz, (u) => names.get(u) ?? u), media), quizFileName(quiz.title));
+  },
+  importQuiz: async (file: File) => {
+    const { quiz, media } = await unpackQuiz(file);
+    const urls = new Map<string, string>();
+    for (const [name, blob] of media) {
+      const f = new File([blob], name, { type: blob.type });
+      urls.set(LOCAL_PREFIX + name, (await (blob.type.startsWith('image/') ? remote.upload(f) : remote.uploadAudio(f))).url);
+    }
+    await remote.createQuiz(mapMedia(quiz, (u) => (u.startsWith(LOCAL_PREFIX) ? urls.get(u) : u)));
+  },
   reports: () => req<ReportSummary[]>('GET', '/api/reports'),
   report: (id: string) => req<Report>('GET', `/api/reports/${id}`),
   deleteReport: (id: string) => req<void>('DELETE', `/api/reports/${id}`),
@@ -140,14 +133,10 @@ export const api = {
     const res = await fetch(`/api/reports/${id}/csv`, { headers: { authorization: `Bearer ${session.get()}` } });
     if (!res.ok) throw new ApiError(res.status, 'error.generic');
     const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'report.csv';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(await res.blob());
-    a.download = decodeURIComponent(name);
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    download(await res.blob(), decodeURIComponent(name));
   },
   challenges: () => req<ChallengeSummary[]>('GET', '/api/challenges'),
-  createChallenge: (quizId: string, deadline: string) => req<{ id: string }>('POST', '/api/challenges', { quizId, deadline }),
+  createChallenge: (quizId: string, deadline: string, _onProgress?: (share: number) => void) => req<{ id: string }>('POST', '/api/challenges', { quizId, deadline }),
   closeChallenge: (id: string) => req<void>('POST', `/api/challenges/${id}/close`),
   deleteChallenge: (id: string) => req<void>('DELETE', `/api/challenges/${id}`),
   challengeInfo: (id: string) => req<ChallengeInfo>('GET', `/api/play/challenge/${id}`),
@@ -168,6 +157,9 @@ export const api = {
   saveLimits: (l: LimitSettings) => req<LimitSettings>('PUT', '/api/admin/limits', l),
   adminStorage: () => req<{ disk: { db: number; uploads: number; music: number }; users: Record<string, { bytes: number; quizzes: number }> }>('GET', '/api/admin/storage'),
   cleanupStorage: () => req<{ files: number; bytes: number }>('POST', '/api/admin/storage/cleanup'),
+  openHosting: () => req<{ settings: OpenHostingSettings; usedBytes: number }>('GET', '/api/admin/open-hosting'),
+  saveOpenHosting: (s: OpenHostingSettings) => req<{ settings: OpenHostingSettings; usedBytes: number }>('PUT', '/api/admin/open-hosting', s),
+  stopReported: (id: string) => req<void>('POST', `/api/admin/content-reports/${encodeURIComponent(id)}/stop`),
   legal: (page: LegalPage) => req<LegalText>('GET', `/api/play/legal/${page}`),
   legalSettings: () => req<LegalSettings>('GET', '/api/admin/legal'),
   saveLegalSettings: (s: LegalSettings) => req<LegalSettings>('PUT', '/api/admin/legal', s),
@@ -191,6 +183,11 @@ export const api = {
     req<Soundtrack>('PATCH', `/api/admin/soundtracks/${encodeURIComponent(id)}`, { name, slot }),
   deleteSoundtrack: (id: string) => req<void>('DELETE', `/api/admin/soundtracks/${encodeURIComponent(id)}`),
 };
+
+/** The server API. Without an account, the calls about quizzes, reports and media are answered by this computer (local.ts). */
+export const api: typeof remote = new Proxy(remote, {
+  get: (target, key) => (isLocal() && key in localApi ? localApi[key as keyof typeof localApi] : target[key as keyof typeof remote]),
+});
 
 export function connect(asHost: boolean): Socket {
   return io({ auth: asHost ? { token: session.get() } : {}, transports: ['websocket', 'polling'] });

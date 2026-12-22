@@ -70,7 +70,8 @@ export function App() {
       page = <Play />;
       break;
     case 'host':
-      page = <RequireUser>{() => <Library />}</RequireUser>;
+    case 'login':
+      page = <RequireUser key={first}>{() => <Library />}</RequireUser>;
       break;
     case 'edit':
       page = <RequireUser>{() => <Editor id={second} />}</RequireUser>;
@@ -94,7 +95,7 @@ export function App() {
       page = <RequireUser>{() => (second ? <ReportDetail id={second} /> : <Reports />)}</RequireUser>;
       break;
     case 'account':
-      page = <RequireUser>{() => <Account />}</RequireUser>;
+      page = <RequireUser>{(user) => (user.local ? <Library /> : <Account />)}</RequireUser>;
       break;
     case 'verify':
     case 'reset':
