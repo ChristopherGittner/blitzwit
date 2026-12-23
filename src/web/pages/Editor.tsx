@@ -1,41 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_CHOICES, MAX_ITEMS, newQuestion, randomId, TIME_LIMITS, validateForPlay, withTypeDefaults } from '../../shared/quiz';
-import { IMAGE_TYPES, isScored, OPINION_TYPES, QUESTION_TYPES, SCORED_TYPES, THEMES, type Question, type QuestionType, type Quiz } from '../../shared/types';
+import { IMAGE_TYPES, isScored, THEMES, type Question, type QuestionType, type Quiz } from '../../shared/types';
 import { api, type EditableQuiz } from '../api';
 import { go } from '../App';
 import { choiceLabel, LangSwitch, Logo, PinImage, Shape, TILE_COLORS, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 import { isLocal, mediaSrc } from '../local';
+import { TYPE_GROUPS, TYPE_ICONS } from '../questionTypes';
 import { BankPicker, SaveToBank } from './Bank';
-
-const TYPE_ICONS: Record<QuestionType, string> = {
-  quiz: '❓',
-  truefalse: '⚖️',
-  typeanswer: '⌨️',
-  slider: '🎚️',
-  poll: '📊',
-  order: '🧩',
-  pin: '📍',
-  scale: '📏',
-  nps: '🌡️',
-  droppin: '🗺️',
-  wordcloud: '☁️',
-  openended: '💬',
-  brainstorm: '💡',
-  slide: '🖼️',
-  estimate: '🎯',
-  match: '🔗',
-  groups: '🗂️',
-  oddone: '🙃',
-  audio: '🎵',
-  buzzer: '🔔',
-};
-
-const TYPE_GROUPS: [string, QuestionType[]][] = [
-  ['qg.scored', SCORED_TYPES],
-  ['qg.opinion', OPINION_TYPES],
-  ['qg.present', ['slide']],
-];
 
 export function Editor({ id }: { id: string }) {
   const { t } = useI18n();
@@ -205,7 +177,13 @@ export function Editor({ id }: { id: string }) {
           {!readOnly && (
           <>
           <div className="add-q">
-            <span>{t('edit.addQuestion')}</span>
+            <span className="row space">
+              {t('edit.addQuestion')}
+              {/* A new tab, so unsaved changes stay open. */}
+              <a className="help-link small" href="#/help" target="_blank" rel="noopener">
+                {t('help.allTypes')}
+              </a>
+            </span>
             <div className="type-groups">
               {TYPE_GROUPS.map(([label, types]) => (
                 <div key={label}>
@@ -334,17 +312,22 @@ function QuestionEditor({
   return (
     <div className="q-editor card pop-in">
       <div className="row space wrap">
-        <select className="select" value={q.type} onChange={(e) => onChange(withTypeDefaults(q, e.target.value as QuestionType))}>
-          {TYPE_GROUPS.map(([label, types]) => (
-            <optgroup key={label} label={t(label)}>
-              {types.map((type) => (
-                <option key={type} value={type}>
-                  {TYPE_ICONS[type]} {t(`qt.${type}`)}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+        <div className="row">
+          <select className="select" value={q.type} onChange={(e) => onChange(withTypeDefaults(q, e.target.value as QuestionType))}>
+            {TYPE_GROUPS.map(([label, types]) => (
+              <optgroup key={label} label={t(label)}>
+                {types.map((type) => (
+                  <option key={type} value={type}>
+                    {TYPE_ICONS[type]} {t(`qt.${type}`)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <a className="btn small" href={`#/help/${q.type}`} target="_blank" rel="noopener" title={t('help.aboutType')} aria-label={t('help.aboutType')}>
+            <strong>?</strong>
+          </a>
+        </div>
         {q.type !== 'slide' && <label className="field-inline">
           ⏱ {t('edit.timeLimit')}
           <select className="select" value={q.timeLimit} onChange={(e) => set('timeLimit', Number(e.target.value))}>

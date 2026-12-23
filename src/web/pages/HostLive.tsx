@@ -160,7 +160,6 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
     else void document.documentElement.requestFullscreen?.();
   };
   const next = () => emit('host:next');
-  const q = view.question;
 
   return (
     <div className={`host phase-${view.phase} ${tv ? 'tv' : ''}`}>
@@ -209,12 +208,7 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
           error={error}
         />
       )}
-      {view.phase === 'getready' && <GetReady view={view} />}
-      {view.phase === 'question' && q?.type === 'slide' && <SlideScreen q={q} onNext={next} />}
-      {view.phase === 'question' && q?.type === 'buzzer' && <BuzzerScreen view={view} onSkip={next} onJudge={(correct) => emit('host:judge', { correct })} />}
-      {view.phase === 'question' && q?.type !== 'slide' && q?.type !== 'buzzer' && <QuestionScreen view={view} onSkip={next} />}
-      {view.phase === 'vote' && <VoteScreen view={view} onNext={next} />}
-      {view.phase === 'reveal' && <RevealScreen view={view} onNext={next} />}
+      <HostStage view={view} onNext={next} onJudge={(correct) => emit('host:judge', { correct })} />
       {view.phase === 'scoreboard' && <Scoreboard entries={view.leaderboard} teams={view.teams} onNext={next} />}
       {view.phase === 'podium' && error && <p className="error">{t(error)}</p>}
       {view.phase === 'podium' && (
@@ -228,6 +222,21 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
         />
       )}
     </div>
+  );
+}
+
+/** The big screen while a question runs, from "get ready" to its results. The help pages show it with `demo`: clock stopped, no autoplay. */
+export function HostStage({ view, onNext, onJudge, demo }: { view: HostView; onNext: () => void; onJudge: (correct: boolean) => void; demo?: boolean }) {
+  const q = view.question;
+  return (
+    <>
+      {view.phase === 'getready' && <GetReady view={view} />}
+      {view.phase === 'question' && q?.type === 'slide' && <SlideScreen q={q} onNext={onNext} />}
+      {view.phase === 'question' && q?.type === 'buzzer' && <BuzzerScreen view={view} onSkip={onNext} onJudge={onJudge} />}
+      {view.phase === 'question' && q?.type !== 'slide' && q?.type !== 'buzzer' && <QuestionScreen view={view} onSkip={onNext} demo={demo} />}
+      {view.phase === 'vote' && <VoteScreen view={view} onNext={onNext} demo={demo} />}
+      {view.phase === 'reveal' && <RevealScreen view={view} onNext={onNext} />}
+    </>
   );
 }
 
@@ -370,7 +379,7 @@ function SlideScreen({ q, onNext }: { q: PublicQuestion; onNext: () => void }) {
   );
 }
 
-function QuestionScreen({ view, onSkip }: { view: HostView; onSkip: () => void }) {
+function QuestionScreen({ view, onSkip, demo }: { view: HostView; onSkip: () => void; demo?: boolean }) {
   const { t } = useI18n();
   const q = view.question!;
   const pinType = q.type === 'pin' || q.type === 'droppin';
@@ -378,9 +387,9 @@ function QuestionScreen({ view, onSkip }: { view: HostView; onSkip: () => void }
     <div className="question-screen">
       <QuestionHeader q={q} />
       <div className="q-middle">
-        <Countdown remainingMs={view.remainingMs} total={q.timeLimit} tickSound />
+        <Countdown remainingMs={view.remainingMs} total={q.timeLimit} tickSound paused={demo} />
         <div className="q-media">
-          {pinType && q.image ? <PinImage src={q.image} /> : <QuestionMedia q={q} playing revealMs={q.timeLimit * 1000} />}
+          {pinType && q.image ? <PinImage src={q.image} /> : <QuestionMedia q={q} playing autoPlayClip={!demo} revealMs={q.timeLimit * 1000} />}
         </div>
         <div className="answer-count">
           <strong>{view.answeredCount}</strong>
@@ -537,14 +546,14 @@ function ChoicesBoard({ q, reveal }: { q: PublicQuestion; reveal?: RevealData })
   return null;
 }
 
-function VoteScreen({ view, onNext }: { view: HostView; onNext: () => void }) {
+function VoteScreen({ view, onNext, demo }: { view: HostView; onNext: () => void; demo?: boolean }) {
   const { t } = useI18n();
   const ideas = view.reveal?.ideas ?? [];
   return (
     <div className="reveal-screen">
       <h1 className="q-title-big">🗳️ {t('host.voting')}</h1>
       <div className="q-middle">
-        <Countdown remainingMs={view.remainingMs} total={view.totalMs / 1000} tickSound />
+        <Countdown remainingMs={view.remainingMs} total={view.totalMs / 1000} tickSound paused={demo} />
         <div className="answer-wall">
           {ideas.map((i, n) => (
             <div key={i.id} className="sticky pop-in" style={{ animationDelay: `${n * 40}ms` }}>

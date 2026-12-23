@@ -14,6 +14,7 @@ import { Settings } from './pages/Settings';
 import { Account } from './pages/Account';
 import { Users } from './pages/Users';
 import { Bank } from './pages/Bank';
+import { Help } from './pages/Help';
 import { LegalFooter, LegalView } from './pages/Legal';
 import { LeaveReminder } from './pages/Local';
 
@@ -111,6 +112,9 @@ export function App() {
       break;
     case 'legal':
       page = <LegalView page={second ?? ''} />;
+      break;
+    case 'help':
+      page = <Help type={second} />;
       break;
     case 'settings':
       page = <RequireUser admin>{() => <Settings />}</RequireUser>;

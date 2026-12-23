@@ -416,7 +416,8 @@ a {
   font-size: 0.7rem;
 }
 .add-choice { grid-column: span 2; }
-.slider-edit { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.slider-edit { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.slider-edit .input, .slider-edit .select { width: 100%; box-sizing: border-box; }
 .problems { border-color: var(--coral); }
 .problems ul { margin: 6px 0 0; }
 .problems a { cursor: pointer; text-decoration: underline; }
@@ -868,6 +869,8 @@ body { transition: background 0.6s; }
 .nps-summary .card { text-align: center; padding: 10px 18px; }
 .nps-summary b { display: block; font-size: 2rem; }
 .answer-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; width: min(1200px, 96vw); max-height: 52vh; overflow: auto; padding: 6px; }
+/* Vote screen: stay between the clock and the counter. */
+.q-middle .answer-wall { width: 100%; }
 .sticky {
   background: #fff7b0;
   color: var(--ink);
@@ -1103,3 +1106,52 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .unsaved-list span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .local-panel code { background: rgba(31, 27, 58, .08); padding: 2px 8px; border-radius: 8px; }
 .report-content { white-space: pre-wrap; max-height: 260px; overflow: auto; font: inherit; font-size: .9rem; }
+
+/* ---------- help ---------- */
+.help h2 { margin-top: 1.4em; }
+.help-lead { font-size: 1.15rem; max-width: 760px; margin: 0 0 14px; }
+.help-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.help-card { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; text-decoration: none; transition: transform 0.15s; }
+.help-card:hover, .help-card:focus-visible { transform: translateY(-3px); }
+.help-card strong { font-size: 1.1rem; }
+.help-icon { font-size: 1.9rem; line-height: 1.1; }
+.help-short { display: block; margin-top: 2px; line-height: 1.4; }
+.help-flow { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.help-flow li { counter-increment: step; }
+.help-flow strong::before { content: counter(step) '. '; }
+.help-flow p { margin: 4px 0 0; line-height: 1.45; }
+.help-rules { margin: 0; display: grid; gap: 14px; line-height: 1.5; }
+.help-rules > div { display: grid; grid-template-columns: 200px 1fr; gap: 4px 20px; }
+.help-rules dt { font-weight: 700; }
+.help-rules dd { margin: 0; max-width: 760px; }
+.help-back { font-weight: 600; }
+.help-title { margin-top: 6px; }
+.help-tags { display: flex; gap: 8px; flex-wrap: wrap; }
+.help-tag { background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; padding: 2px 12px; font-weight: 600; font-size: 0.9rem; }
+.help-tag.scored { background: var(--sun); }
+.help-steps { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.help-steps button { font: inherit; font-weight: 600; padding: 7px 16px; border-radius: 999px; border: 3px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+.help-steps button.active { background: var(--sun); }
+/* Both screens are equally high: the columns share the width by aspect ratio. */
+.help-devices { display: grid; grid-template-columns: 1280fr 390fr; gap: 34px; align-items: start; padding: 6px; }
+.help-devices figure { margin: 0; min-width: 0; }
+.help-devices figcaption { text-align: center; font-weight: 600; margin-top: 20px; }
+/* The rim is a shadow, not a border, so it doesn't change the size of the screens. */
+.device { background: var(--ink); box-shadow: 0 0 0 6px var(--ink), 0 12px 0 var(--ink); }
+.device-tv { border-radius: 14px; }
+.device-phone { border-radius: 26px; }
+.device-screen { overflow: hidden; position: relative; border-radius: 8px; }
+.device-phone .device-screen { border-radius: 20px; }
+.device iframe { border: 0; display: block; position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.help-try { text-align: center; margin: 10px 0 0; }
+.help-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 24px 0; }
+.help-facts h3 { margin: 0 0 6px; }
+.help-facts p { margin: 0; line-height: 1.5; }
+.help-facts ul { margin: 0; padding-left: 1.2em; line-height: 1.5; }
+.help-tip { background: #fff7d6; }
+.help-link { font-weight: 600; text-decoration: none; }
+@media (max-width: 800px) {
+  .help-devices { grid-template-columns: 1fr; }
+  .fig-phone { width: min(320px, 100%); justify-self: center; }
+  .help-rules > div { grid-template-columns: 1fr; }
+}

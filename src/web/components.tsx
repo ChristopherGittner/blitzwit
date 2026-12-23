@@ -498,10 +498,13 @@ export const npsColor = (v: number) =>
 export function QuestionMedia({
   q,
   playing,
+  autoPlayClip = true,
   revealMs,
 }: {
   q: PublicQuestion;
   playing: boolean;
+  /** False: an audio clip waits until someone clicks the speaker. */
+  autoPlayClip?: boolean;
   revealMs?: number;
 }) {
   if (q.video && playing) {
@@ -535,7 +538,7 @@ export function QuestionMedia({
       />
     );
   }
-  const clip = q.audio && playing ? <AudioClip clip={q.audio} /> : null;
+  const clip = q.audio && playing ? <AudioClip clip={q.audio} autoPlay={autoPlayClip} /> : null;
   if (!q.image) return clip;
   const reveal = q.imageEffect === "reveal" && revealMs !== undefined;
   return (
@@ -552,7 +555,7 @@ export function QuestionMedia({
 }
 
 /** Plays an audio question's clip (start..end), with a big animated speaker and replay button. */
-function AudioClip({ clip }: { clip: { url: string; start: number; end: number } }) {
+function AudioClip({ clip, autoPlay }: { clip: { url: string; start: number; end: number }; autoPlay: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [playingNow, setPlayingNow] = useState(false);
   const range = clip.end > clip.start ? `#t=${clip.start},${clip.end}` : `#t=${clip.start}`;
@@ -570,7 +573,7 @@ function AudioClip({ clip }: { clip: { url: string; start: number; end: number }
       <audio
         ref={ref}
         src={`${mediaSrc(clip.url)}${range}`}
-        autoPlay
+        autoPlay={autoPlay}
         onPlay={() => setPlayingNow(true)}
         onPause={() => setPlayingNow(false)}
         onEnded={() => setPlayingNow(false)}

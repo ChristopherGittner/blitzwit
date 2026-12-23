@@ -111,6 +111,9 @@ export function Library() {
           <a className="btn" href="#/reports">
             📊 {t('lib.reports')}
           </a>
+          <a className="btn" href="#/help">
+            💡 {t('help.button')}
+          </a>
           <UserMenu />
           <LangSwitch />
         </div>

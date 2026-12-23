@@ -201,7 +201,7 @@ export function Play() {
       </header>
       {!connected && <div className="banner">{t('play.reconnecting')}</div>}
       <main className="player-main">
-        <PlayerPhase view={view} socket={socketRef.current!} />
+        <PlayerPhase view={view} send={(ev, payload) => emitAck(socketRef.current!, ev, payload)} />
         {(view.phase === 'lobby' || view.phase === 'podium') && <LegalFooter report={{ pin: view.pin }} />}
       </main>
       <footer className="player-foot">
@@ -215,13 +215,22 @@ export function Play() {
   );
 }
 
-function resultClass(v: PlayerView): string {
+export function resultClass(v: PlayerView): string {
   if (v.phase !== 'reveal' || !v.result) return '';
   if (v.result.neutral) return 'res-neutral';
   return v.result.correct ? 'res-correct' : 'res-wrong';
 }
 
-function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
+/** What a player's device shows in the current phase. `send` delivers the player's input to the game. */
+export function PlayerPhase({
+  view,
+  send,
+  autoFocus,
+}: {
+  view: PlayerView;
+  send: (event: string, payload: object) => Promise<unknown>;
+  autoFocus?: boolean;
+}) {
   const { t } = useI18n();
   switch (view.phase) {
     case 'lobby':
@@ -261,24 +270,25 @@ function PlayerPhase({ view, socket }: { view: PlayerView; socket: Socket }) {
       }
       if (view.out) return <KnockedOut />;
       if (view.question?.type === 'buzzer' && view.buzz) {
-        return <BuzzerPad view={view} onBuzz={() => emitAck(socket, 'player:buzz', { questionIndex: view.questionIndex })} />;
+        return <BuzzerPad view={view} onBuzz={() => send('player:buzz', { questionIndex: view.questionIndex })} />;
       }
       if (view.answered) return <LockedIn />;
       return (
         <>
-          {view.powerUps && <PowerBar view={view} onUse={(kind) => emitAck(socket, 'player:power', { kind })} />}
+          {view.powerUps && <PowerBar view={view} onUse={(kind) => send('player:power', { kind })} />}
           <AnswerForm
             key={view.questionIndex}
             q={view.question!}
             showText={view.showText}
             hidden={view.active?.hidden}
-            onSubmit={(answer) => emitAck(socket, 'player:answer', { questionIndex: view.questionIndex, answer })}
+            autoFocus={autoFocus}
+            onSubmit={(answer) => send('player:answer', { questionIndex: view.questionIndex, answer })}
           />
         </>
       );
     case 'vote':
       if (view.voted || !view.voteIdeas?.length) return <LockedIn text={view.voted ? 'play.voted' : 'play.lookAtScreen'} />;
-      return <VoteForm ideas={view.voteIdeas} onVote={(ids) => emitAck(socket, 'player:vote', { ids })} />;
+      return <VoteForm ideas={view.voteIdeas} onVote={(ids) => send('player:vote', { ids })} />;
     case 'reveal':
       if (view.out && !view.result) return <KnockedOut />;
       return <RevealCard view={view} />;
@@ -437,10 +447,13 @@ export function AnswerForm({
   q,
   showText,
   hidden,
+  autoFocus = true,
   onSubmit,
 }: {
   q: PublicQuestion;
   showText: boolean;
+  /** Put the cursor into the text field right away. */
+  autoFocus?: boolean;
   /** 50/50: tiles to hide (display indices). */
   hidden?: number[];
   onSubmit: (a: Answer) => Promise<unknown> | void;
@@ -460,9 +473,9 @@ export function AnswerForm({
       {(q.type === 'quiz' || q.type === 'truefalse' || q.type === 'poll' || q.type === 'oddone' || q.type === 'audio') && (
         <ChoiceTiles q={q} showText={showText} hidden={hidden} onSubmit={(indices) => send({ kind: 'choice', indices })} />
       )}
-      {q.type === 'typeanswer' && <TextAnswer max={60} onSubmit={(value) => send({ kind: 'text', value })} />}
-      {q.type === 'wordcloud' && <TextAnswer max={40} onSubmit={(value) => send({ kind: 'text', value })} />}
-      {q.type === 'openended' && <TextAnswer max={250} multiline onSubmit={(value) => send({ kind: 'text', value })} />}
+      {q.type === 'typeanswer' && <TextAnswer max={60} autoFocus={autoFocus} onSubmit={(value) => send({ kind: 'text', value })} />}
+      {q.type === 'wordcloud' && <TextAnswer max={40} autoFocus={autoFocus} onSubmit={(value) => send({ kind: 'text', value })} />}
+      {q.type === 'openended' && <TextAnswer max={250} multiline autoFocus={autoFocus} onSubmit={(value) => send({ kind: 'text', value })} />}
       {q.type === 'slider' && <SliderAnswer q={q} onSubmit={(value) => send({ kind: 'number', value })} />}
       {q.type === 'order' && <OrderAnswer q={q} onSubmit={(order) => send({ kind: 'order', order })} />}
       {pinTypes && q.image && <PinAnswer src={q.image} onSubmit={(p) => send({ kind: 'point', ...p })} />}
@@ -477,7 +490,7 @@ export function AnswerForm({
       {q.type === 'nps' && (
         <ScaleAnswer values={Array.from({ length: 11 }, (_, i) => i)} nps onSubmit={(value) => send({ kind: 'number', value })} />
       )}
-      {q.type === 'estimate' && <EstimateAnswer unit={q.unit} onSubmit={(value) => send({ kind: 'number', value })} />}
+      {q.type === 'estimate' && <EstimateAnswer unit={q.unit} autoFocus={autoFocus} onSubmit={(value) => send({ kind: 'number', value })} />}
       {q.type === 'match' && <MatchAnswer q={q} onSubmit={(pairs) => send({ kind: 'pairs', pairs })} />}
       {q.type === 'groups' && <GroupsAnswer q={q} onSubmit={(groups) => send({ kind: 'groups', groups })} />}
       {q.type === 'brainstorm' && <IdeasAnswer max={q.maxIdeas ?? 1} onSubmit={(values) => send({ kind: 'ideas', values })} />}
@@ -519,7 +532,7 @@ function ChoiceTiles({ q, showText, hidden, onSubmit }: { q: PublicQuestion; sho
   );
 }
 
-function TextAnswer({ onSubmit, max, multiline }: { onSubmit: (v: string) => void; max: number; multiline?: boolean }) {
+function TextAnswer({ onSubmit, max, multiline, autoFocus }: { onSubmit: (v: string) => void; max: number; multiline?: boolean; autoFocus: boolean }) {
   const { t } = useI18n();
   const [v, setV] = useState('');
   return (
@@ -531,9 +544,9 @@ function TextAnswer({ onSubmit, max, multiline }: { onSubmit: (v: string) => voi
       }}
     >
       {multiline ? (
-        <textarea className="big-input" rows={4} autoFocus maxLength={max} placeholder={t('play.typeHere')} value={v} onChange={(e) => setV(e.target.value)} />
+        <textarea className="big-input" rows={4} autoFocus={autoFocus} maxLength={max} placeholder={t('play.typeHere')} value={v} onChange={(e) => setV(e.target.value)} />
       ) : (
-        <input className="big-input" autoFocus maxLength={max} placeholder={t('play.typeHere')} value={v} onChange={(e) => setV(e.target.value)} />
+        <input className="big-input" autoFocus={autoFocus} maxLength={max} placeholder={t('play.typeHere')} value={v} onChange={(e) => setV(e.target.value)} />
       )}
       <span className="muted small center">
         {v.length}/{max}
@@ -689,7 +702,7 @@ function IdeasAnswer({ max, onSubmit }: { max: number; onSubmit: (v: string[]) =
   );
 }
 
-function EstimateAnswer({ unit, onSubmit }: { unit?: string; onSubmit: (v: number) => void }) {
+function EstimateAnswer({ unit, autoFocus, onSubmit }: { unit?: string; autoFocus: boolean; onSubmit: (v: number) => void }) {
   const { t } = useI18n();
   const [v, setV] = useState('');
   // Accept "1.234,5" and "1,234.5" alike: the last separator is the decimal point.
@@ -709,7 +722,7 @@ function EstimateAnswer({ unit, onSubmit }: { unit?: string; onSubmit: (v: numbe
       }}
     >
       <div className="estimate-input">
-        <input className="big-input" inputMode="decimal" autoFocus maxLength={20} placeholder={t('play.yourGuess')} value={v} onChange={(e) => setV(e.target.value)} />
+        <input className="big-input" inputMode="decimal" autoFocus={autoFocus} maxLength={20} placeholder={t('play.yourGuess')} value={v} onChange={(e) => setV(e.target.value)} />
         {unit && <span className="unit">{unit}</span>}
       </div>
       <button className="btn btn-primary btn-big" disabled={!Number.isFinite(parsed)}>

@@ -37,6 +37,8 @@ browser, so there are no audio files and no third-party audio licenses.
 - **Hosting without an account** (off by default): anyone can create and host quizzes. The quizzes
   stay on the presenter's computer, in a folder or in the browser; the server only keeps a copy
   during a game or challenge.
+- **Help for question types** (`/#/help`, no login needed): what each type looks like on the big
+  screen and on a phone, to try out, plus how it scores.
 - **Quiz files**: export and import a quiz with its pictures and sounds as one `.blitzwit` file.
 - **Sign-in options**: username/email + password, **passkeys**, **single sign-on** (any OpenID
   Connect provider: Google, Microsoft, Authentik, Keycloak, ...). Optional **email sign-up**
