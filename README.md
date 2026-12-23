@@ -52,30 +52,61 @@ browser, so there are no audio files and no third-party audio licenses.
 All music and sound effects are synthesized in the browser, so there are no audio files.
 See [ROADMAP.md](ROADMAP.md) for what's next.
 
-## Run with Docker
+## Install on a server
+
+You need git and Docker with the Compose plugin (2.24 or newer).
 
 ```bash
+git clone https://github.com/ChristopherGittner/blitzwit.git
+cd blitzwit
+cp .env.example .env      # then edit .env; every setting is optional
 docker compose up -d --build
 # open http://<your-server>:3000
 ```
 
-Or without compose:
+For a server on the internet, put a reverse proxy with HTTPS in front
+([nginx example](#behind-a-reverse-proxy)) and set these in `.env`:
+
+```bash
+LISTEN=127.0.0.1:3000
+PUBLIC_URL=https://quiz.example.com
+TRUST_PROXY=1
+```
+
+### Update
+
+[Back up your data](#data-and-backups) first, then:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Running games end when the container restarts. Your settings survive the update because git
+ignores `.env`. Don't edit `docker-compose.yml` itself: for changes that `.env` doesn't cover,
+such as extra networks or labels, create a `docker-compose.override.yml`. Compose merges it
+automatically and git ignores it too.
+
+### Without Compose
 
 ```bash
 docker build -t blitzwit .
-docker run -d --name blitzwit -p 3000:3000 -v blitzwit-data:/data blitzwit
+docker run -d --name blitzwit --restart unless-stopped -p 3000:3000 -v blitzwit-data:/data blitzwit
 ```
 
+### Settings
+
 On the first visit to "Create & host quizzes" you create the admin account in the browser.
-Or set `ADMIN_USER` / `ADMIN_PASSWORD` to create it on startup. The admin adds more hosts
-under **Users**. Players never need an account.
+Do this right after the install, because the first visitor can claim it. Or set `ADMIN_USER` /
+`ADMIN_PASSWORD` in `.env` to create it on startup. The admin adds more hosts under **Users**. Players never need an account.
 
 | Variable         | Default | Meaning |
 | ---------------- | ------- | ------- |
 | `ADMIN_USER`     | `admin` | Username for the admin created on startup (only while no user exists). |
 | `ADMIN_PASSWORD` | (empty) | Password for that admin. Empty = create the admin in the browser instead. |
-| `PORT`           | `3000`  | HTTP port inside the container. |
-| `DATA_DIR`       | `/data` | Holds the SQLite database `blitzwit.db` and the `uploads/` folder. |
+| `LISTEN`         | `3000`  | Compose only: port, or address and port, on the server, e.g. `127.0.0.1:3000`. |
+| `PORT`           | `3000`  | HTTP port of the app. Fixed when you use Compose. |
+| `DATA_DIR`       | `/data` | Holds the SQLite database `blitzwit.db` and the `uploads/` folder. Fixed when you use Compose. |
 | `PUBLIC_URL`     | (admin setting) | The address people use, e.g. `https://quiz.example.com`. Used for links in emails, SSO and passkeys. Overrides the "Public address" admin setting. |
 | `TRUST_PROXY`    | (off)   | Behind a reverse proxy set it to the number of proxies in front (usually `1`), so rate limits see real client IPs. Leave it off when Blitzwit is reachable directly. |
 | `MAX_PLAYERS`    | `500`   | Players per live game. |
@@ -89,6 +120,15 @@ under **Users**. Players never need an account.
 Everything lives in `DATA_DIR`: users, quizzes, reports and challenges in the SQLite file
 `blitzwit.db` (WAL mode), uploaded images in `uploads/`. To back up, stop the container and
 copy the volume, or run `sqlite3 blitzwit.db ".backup backup.db"` while it runs.
+
+With Compose, this writes everything to `blitzwit-backup.tar.gz` in the current folder:
+
+```bash
+docker compose stop
+docker run --rm --volumes-from blitzwit -v "$PWD":/backup alpine \
+  tar czf /backup/blitzwit-backup.tar.gz -C /data .
+docker compose start
+```
 
 If you bind-mount a host folder instead of a named volume, make it writable for the
 container user (uid 1000): `sudo chown 1000:1000 ./data`.
@@ -174,6 +214,7 @@ location / {
   proxy_set_header Host $host;
   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   proxy_set_header X-Forwarded-Proto $scheme;
+  client_max_body_size 30m;
 }
 ```
 

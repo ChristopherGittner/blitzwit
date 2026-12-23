@@ -1,3 +1,6 @@
+# Don't edit this file on your server, so that "git pull" keeps working.
+# Settings go into .env (copy .env.example). For anything else, such as extra networks or
+# labels, create a docker-compose.override.yml. Git ignores both files.
 services:
   blitzwit:
     image: blitzwit:latest
@@ -5,17 +8,14 @@ services:
     container_name: blitzwit
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${LISTEN:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      # Optional: creates the first admin on startup. Leave both out to create the
-      # admin in the browser on first visit instead. Only used while no user exists.
-      ADMIN_USER: admin
-      ADMIN_PASSWORD: change-me-please
-      # Optional: public base URL used in links the MCP endpoint returns.
-      # PUBLIC_URL: https://quiz.example.com
-      # Set when running behind a reverse proxy (e.g. "1" or "true").
-      # TRUST_PROXY: "1"
-      # PUBLIC_URL can also be set in the web UI under Settings.
+      # Fixed inside the container; use LISTEN in .env to change the port on the server.
+      PORT: "3000"
+      DATA_DIR: /data
     volumes:
       - blitzwit-data:/data
 

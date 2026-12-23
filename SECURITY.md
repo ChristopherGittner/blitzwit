@@ -16,13 +16,13 @@ Blitzwit is built to be exposed to the internet, but a few things are up to you:
    every visitor looks like the proxy's IP and rate limits hit everyone at once. Do **not** set
    it when Blitzwit is reachable directly: clients could then fake their IP.
 3. **Set the public address** (`PUBLIC_URL` or Settings → Public address) to your real URL.
-4. **Don't publish port 3000** to the internet when a proxy is in front: bind it to localhost,
-   e.g. `127.0.0.1:3000:3000` in `docker-compose.yml`.
+4. **Don't publish port 3000** to the internet when a proxy is in front: bind it to localhost
+   with `LISTEN=127.0.0.1:3000` in `.env`.
 5. **Back up the data volume** and keep the backups private: the database holds password
    hashes, session hashes, the SMTP password and SSO client secrets.
 6. **Pick sign-up options to match your audience.** For a private server keep email sign-up off
    (admins create accounts) or turn on admin approval. Limit SSO auto-creation to your domains.
-7. **Update** the image regularly (`docker compose pull && docker compose up -d`).
+7. **Update** regularly (`git pull && docker compose up -d --build`).
 
 ## What the app does
 

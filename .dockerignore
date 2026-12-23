@@ -3,3 +3,6 @@ dist
 data
 .git
 *.log
+.env
+docker-compose.override.yml
+*.tar.gz
