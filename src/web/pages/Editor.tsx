@@ -23,6 +23,15 @@ export function Editor({ id }: { id: string }) {
     api.quiz(id).then(setQuiz).catch((e) => setStatus(e.message));
   }, [id]);
 
+  // On phones the open question sits between the list and the add buttons, so bring it into view.
+  const editRef = useRef<HTMLElement>(null);
+  const shownSel = useRef(sel);
+  useEffect(() => {
+    if (shownSel.current === sel) return;
+    shownSel.current = sel;
+    if (window.matchMedia('(max-width: 800px)').matches) editRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [sel]);
+
   const update = (fn: (q: Quiz) => Quiz) => {
     setQuiz((q) => (q ? fn(q) : q));
     setDirty(true);
@@ -219,7 +228,7 @@ export function Editor({ id }: { id: string }) {
           )}
         </aside>
 
-        <main className="q-edit">
+        <main className="q-edit" ref={editRef}>
           {problems.length > 0 && (
             <div className="problems card">
               <strong>{t('edit.problems')}</strong>
