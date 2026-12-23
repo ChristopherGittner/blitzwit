@@ -65,7 +65,7 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
   useEffect(() => {
     api
       .soundtracks()
-      .then((list) => setTrackUrls(Object.fromEntries(list.map((x) => [x.id, x.url]))))
+      .then(({ tracks }) => setTrackUrls(Object.fromEntries(tracks.map((x) => [x.id, x.url]))))
       .catch(() => setTrackUrls({}));
     return () => audio.setCustom({});
   }, []);

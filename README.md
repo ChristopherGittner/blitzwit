@@ -30,7 +30,8 @@ browser, so there are no audio files and no third-party audio licenses.
   (Claude) or any OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, ...).
 - **Self-paced challenges**: assign a quiz with a deadline; players use a link or QR code and
   play at their own pace. Results land in reports.
-- **Themes and music**: six colour themes per quiz and three lobby music styles.
+- **Themes and music**: six colour themes per quiz and three lobby music styles. Admins can
+  upload soundtracks and set the default music for the lobby, the questions and the podium.
 - **Accounts**: admins and hosts, each with their own library. Share quizzes with all hosts;
   others can host or duplicate a shared quiz, only the owner (or an admin) can edit it.
 - **Hosting without an account** (off by default): anyone can create and host quizzes. The quizzes

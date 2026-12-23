@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
+import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { formatBytes, LangSwitch, Logo, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
+import { MusicSelect, useMusicPreview } from '../music';
 import { UserMenu, useUser } from './Login';
 
 const EMPTY_SMTP: SmtpSettings = { host: '', port: 587, security: 'starttls', user: '', password: '', from: '' };
@@ -662,7 +663,9 @@ function AiSection() {
 /** Admin list of uploaded music. Changes apply right away, without the page's Save button. */
 function Soundtracks() {
   const { t } = useI18n();
-  const [list, setList] = useState<Soundtrack[]>();
+  const [music, setMusic] = useState<SoundtrackList>();
+  const list = music?.tracks;
+  const preview = useMusicPreview(music);
   const [file, setFile] = useState<File>();
   const [name, setName] = useState('');
   const [slot, setSlot] = useState<SoundtrackSlot>('lobby');
@@ -673,7 +676,7 @@ function Soundtracks() {
   const load = () =>
     api
       .soundtracks()
-      .then(setList)
+      .then(setMusic)
       .catch((e) => setMsg((e as Error).message));
   useEffect(() => {
     void load();
@@ -708,6 +711,17 @@ function Soundtracks() {
     }
   };
 
+  const setDefault = async (sl: SoundtrackSlot, value: string) => {
+    if (!music) return;
+    setMsg('');
+    try {
+      setMusic(await api.saveMusicDefaults({ ...music.defaults, [sl]: value }));
+      setMsg('settings.saved');
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
   const remove = async (x: Soundtrack) => {
     if (!window.confirm(t('settings.musicDeleteConfirm', { name: x.name }))) return;
     try {
@@ -721,6 +735,17 @@ function Soundtracks() {
   return (
     <section className="card stack left settings-section">
       <h3>🎵 {t('settings.music')}</h3>
+      {music && (
+        <>
+          <h4>{t('settings.musicDefaults')}</h4>
+          <p className="muted">{t('settings.musicDefaultsIntro')}</p>
+          {SOUNDTRACK_SLOTS.map((sl) => (
+            <MusicSelect key={sl} slot={sl} value={music.defaults[sl]} music={music} preview={preview} onChange={(v) => void setDefault(sl, v)} />
+          ))}
+          {msg === 'settings.saved' && <p className="ok-text">{t(msg)}</p>}
+        </>
+      )}
+      <h4>{t('settings.musicOwn')}</h4>
       <p className="muted">{t('settings.musicIntro')}</p>
       {list && list.length === 0 && <p className="muted small">{t('settings.musicEmpty')}</p>}
       {list?.map((x) => (
@@ -761,7 +786,7 @@ function Soundtracks() {
         </button>
       </div>
       <p className="muted small">{t('settings.musicHint')}</p>
-      {msg && <p className={msg === 'settings.musicUploaded' ? 'ok-text' : 'error'}>{t(msg)}</p>}
+      {msg && msg !== 'settings.saved' && <p className={msg === 'settings.musicUploaded' ? 'ok-text' : 'error'}>{t(msg)}</p>}
     </section>
   );
 }

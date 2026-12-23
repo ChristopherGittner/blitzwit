@@ -73,6 +73,9 @@ test('game options accept custom music refs only in the right shape', () => {
   ok(V.gameOptions, { music: 'chill', questionMusic: 'default', podiumMusic: 'custom:abcdefgh2345' });
   bad(V.gameOptions, { music: 'custom:../../etc' });
   bad(V.gameOptions, { questionMusic: 'bouncy' });
+  ok(V.gameOptions, { music: 'default', questionMusic: 'builtin' });
+  ok(V.musicDefaultsSchema, { lobby: 'arcade', question: 'builtin', podium: 'custom:abcdefgh2345' });
+  bad(V.musicDefaultsSchema, { lobby: 'default', question: 'builtin', podium: 'builtin' });
   ok(V.soundtrackMetaSchema, { name: 'Theme', slot: 'lobby' });
   bad(V.soundtrackMetaSchema, { name: '', slot: 'lobby' });
   bad(V.soundtrackMetaSchema, { name: 'x', slot: 'boss' });

@@ -205,6 +205,15 @@ export interface Soundtrack {
   createdAt: string;
 }
 
+/** Music an admin set for games whose host didn't pick any: a built-in or `custom:<soundtrack id>` per part. */
+export type MusicDefaults = Record<SoundtrackSlot, string>;
+export const BUILT_IN_MUSIC: MusicDefaults = { lobby: 'bouncy', question: 'builtin', podium: 'builtin' };
+
+export interface SoundtrackList {
+  tracks: Soundtrack[];
+  defaults: MusicDefaults;
+}
+
 /** Game option value that points to an uploaded soundtrack. */
 export const customMusic = (id: string) => `custom:${id}`;
 export const customMusicId = (value: string | undefined) => (value?.startsWith('custom:') ? value.slice(7) : undefined);
@@ -227,11 +236,11 @@ export interface GameOptions {
   /** Wrong or missing answers knock players out until one is left. */
   battleRoyale: boolean;
   teamCount: number;
-  /** Lobby music: a built-in style or `custom:<soundtrack id>`. */
-  music: MusicId | `custom:${string}`;
-  /** Question music: 'default' (built-in) or `custom:<soundtrack id>`. */
+  /** Lobby music: 'default' (the admin's choice), a built-in style or `custom:<soundtrack id>`. */
+  music: string;
+  /** Question music: 'default' (the admin's choice), 'builtin' or `custom:<soundtrack id>`. */
   questionMusic: string;
-  /** Podium music: 'default' (built-in) or `custom:<soundtrack id>`. */
+  /** Podium music: 'default' (the admin's choice), 'builtin' or `custom:<soundtrack id>`. */
   podiumMusic: string;
 }
 
@@ -245,7 +254,7 @@ export const DEFAULT_OPTIONS: GameOptions = {
   powerUps: false,
   battleRoyale: false,
   teamCount: 2,
-  music: 'bouncy',
+  music: 'default',
   questionMusic: 'default',
   podiumMusic: 'default',
 };

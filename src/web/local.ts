@@ -8,7 +8,7 @@
 import { reportToCsv } from '../shared/csv';
 import { localMediaNames, LOCAL_PREFIX, mapMedia, MAX_MEDIA_BYTES, mimeOf, sniffAudio, sniffImage } from '../shared/media';
 import { randomId, sanitizeQuestion, sanitizeQuiz } from '../shared/quiz';
-import type { BankItem, ChallengeSummary, Question, Quiz, QuizSummary, Report, ReportSummary, Soundtrack, User } from '../shared/types';
+import type { BankItem, ChallengeSummary, Question, Quiz, QuizSummary, Report, ReportSummary, SoundtrackList, User } from '../shared/types';
 import { ApiError, req, session, type EditableQuiz } from './http';
 import { BUNDLE_NAME, packBank, packBundle, packQuiz, quizFileName, unpackBank, unpackQuiz, type Unpacked } from './quizfile';
 
@@ -624,7 +624,7 @@ export const localApi = {
     return { url: await addMedia(file, ext) };
   },
   storage: async () => ({ usedBytes: 0, quotaBytes: 0, quizzes: 0, maxQuizzes: 0 }),
-  soundtracks: () => req<Soundtrack[]>('GET', '/api/open/soundtracks'),
+  soundtracks: () => req<SoundtrackList>('GET', '/api/open/soundtracks'),
 
   bank: async (): Promise<BankItem[]> => {
     const items = await all('bank');

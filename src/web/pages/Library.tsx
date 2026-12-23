@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { OPEN_RESULT_DAYS, AI_QUESTION_TYPES, DEFAULT_OPTIONS, MUSIC, THEMES, type AiGenerateInput, type StorageUsage, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type Soundtrack } from '../../shared/types';
+import { OPEN_RESULT_DAYS, AI_QUESTION_TYPES, DEFAULT_OPTIONS, THEMES, type AiGenerateInput, type StorageUsage, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type SoundtrackList, type SoundtrackSlot } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
-import { audio } from '../audio';
 import { formatBytes, LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
+import { MusicSelect, useMusicPreview } from '../music';
 
 /** Support link, shown only to signed-in hosts (never on player screens). */
 const COFFEE_URL = 'https://buymeacoffee.com/christophergittner';
@@ -233,76 +233,52 @@ export function Library() {
   );
 }
 
+const MUSIC_OPTION = { lobby: 'music', question: 'questionMusic', podium: 'podiumMusic' } as const;
+
+/** The options of the last game started in this browser. */
+function savedOptions(): GameOptions {
+  try {
+    const { v, ...saved } = JSON.parse(localStorage.getItem('bw.hostOptions') ?? '{}');
+    // Before v2 "bouncy" was saved even if the host never touched the music, so it doesn't count as a pick.
+    if (v !== 2 && saved.music === 'bouncy') delete saved.music;
+    return { ...DEFAULT_OPTIONS, ...saved };
+  } catch {
+    return DEFAULT_OPTIONS;
+  }
+}
+
 function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void }) {
   const { t } = useI18n();
-  const [opts, setOpts] = useState<GameOptions>(() => {
-    try {
-      return { ...DEFAULT_OPTIONS, ...JSON.parse(localStorage.getItem('bw.hostOptions') ?? '{}') };
-    } catch {
-      return DEFAULT_OPTIONS;
-    }
-  });
+  const [opts, setOpts] = useState<GameOptions>(savedOptions);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tracks, setTracks] = useState<Soundtrack[]>([]);
+  const [music, setMusic] = useState<SoundtrackList>();
   useEffect(() => {
     api
       .soundtracks()
-      .then((list) => {
-        setTracks(list);
+      .then((m) => {
+        setMusic(m);
         // Forget picks of soundtracks that were deleted since.
-        const known = (v: string, slot: Soundtrack['slot']) => list.some((x) => x.slot === slot && customMusic(x.id) === v);
+        const usable = (v: string, slot: SoundtrackSlot) =>
+          !customMusicId(v) || m.tracks.some((x) => x.slot === slot && customMusic(x.id) === v) ? v : 'default';
         setOpts((o) => ({
           ...o,
-          music: customMusicId(o.music) && !known(o.music, 'lobby') ? DEFAULT_OPTIONS.music : o.music,
-          questionMusic: o.questionMusic === 'default' || known(o.questionMusic, 'question') ? o.questionMusic : 'default',
-          podiumMusic: o.podiumMusic === 'default' || known(o.podiumMusic, 'podium') ? o.podiumMusic : 'default',
+          music: usable(o.music, 'lobby'),
+          questionMusic: usable(o.questionMusic, 'question'),
+          podiumMusic: usable(o.podiumMusic, 'podium'),
         }));
       })
-      .catch(() => setTracks([]));
+      .catch(() => undefined);
   }, []);
-  const ofSlot = (slot: Soundtrack['slot']) => tracks.filter((x) => x.slot === slot);
-  // A preview plays until the host stops it, picks another track, closes the dialog or starts the game.
-  // It must never outlive the dialog, or it would cut off the game's own music.
-  const [previewing, setPreviewing] = useState<Soundtrack['slot']>();
-  const previewingRef = useRef(false);
-  const stopPreview = () => {
-    if (!previewingRef.current) return;
-    previewingRef.current = false;
-    setPreviewing(undefined);
-    audio.play(null);
-    audio.setCustom({});
-  };
-  useEffect(() => stopPreview, []);
-  const preview = (value: string, slot: Soundtrack['slot']) => {
-    const url = tracks.find((x) => customMusic(x.id) === value)?.url;
-    audio.unlock();
-    audio.setCustom({ [slot]: url });
-    if (slot === 'lobby' && !url) audio.setStyle(value);
-    audio.play(null);
-    audio.play(slot);
-    previewingRef.current = true;
-    setPreviewing(slot);
-  };
-  const PreviewButton = ({ slot, value }: { slot: Soundtrack['slot']; value: string }) => (
-    <button
-      type="button"
-      className="btn btn-icon"
-      aria-label={t(previewing === slot ? 'host.musicStop' : 'host.musicPlay')}
-      title={t(previewing === slot ? 'host.musicStop' : 'host.musicPlay')}
-      onClick={() => (previewing === slot ? stopPreview() : preview(value, slot))}
-    >
-      {previewing === slot ? '■' : '▶'}
-    </button>
-  );
+  const preview = useMusicPreview(music);
 
   const { user } = useUser();
   const [sent, setSent] = useState<number>();
   const start = async () => {
-    stopPreview();
+    preview.stop();
     setBusy(true);
     setError('');
-    localStorage.setItem('bw.hostOptions', JSON.stringify(opts));
+    localStorage.setItem('bw.hostOptions', JSON.stringify({ ...opts, v: 2 }));
     const s = connect(true);
     type Created = { ok: true; pin: string; hostToken: string } | { ok: false; error: string };
     let res: Created;
@@ -357,59 +333,22 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
             </select>
           </label>
         )}
-        <label className="field-inline">
-          ♫ {t('host.music')}
-          <select
-            className="select"
-            value={opts.music}
-            onChange={(e) => {
-              const music = e.target.value as GameOptions['music'];
-              setOpts({ ...opts, music });
-              preview(music, 'lobby');
-            }}
-          >
-            {MUSIC.map((m) => (
-              <option key={m} value={m}>
-                {t(`music.${m}`)}
-              </option>
-            ))}
-            {ofSlot('lobby').length > 0 && (
-              <optgroup label={t('music.uploaded')}>
-                {ofSlot('lobby').map((x) => (
-                  <option key={x.id} value={customMusic(x.id)}>
-                    {x.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-          <PreviewButton slot="lobby" value={opts.music} />
-        </label>
-        {(['question', 'podium'] as const).map(
-          (slot) =>
-            ofSlot(slot).length > 0 && (
-              <label key={slot} className="field-inline">
-                ♫ {t(`host.${slot}Music`)}
-                <select
-                  className="select"
-                  value={slot === 'question' ? opts.questionMusic : opts.podiumMusic}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setOpts({ ...opts, [slot === 'question' ? 'questionMusic' : 'podiumMusic']: v });
-                    preview(v, slot);
-                  }}
-                >
-                  <option value="default">{t('music.builtIn')}</option>
-                  {ofSlot(slot).map((x) => (
-                    <option key={x.id} value={customMusic(x.id)}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-                <PreviewButton slot={slot} value={slot === 'question' ? opts.questionMusic : opts.podiumMusic} />
-              </label>
-            ),
-        )}
+        {(['lobby', 'question', 'podium'] as const)
+          .filter((slot) => slot === 'lobby' || music?.tracks.some((x) => x.slot === slot))
+          .map((slot) => {
+            const key = MUSIC_OPTION[slot];
+            return (
+              <MusicSelect
+                key={slot}
+                slot={slot}
+                value={opts[key]}
+                music={music}
+                withDefault
+                preview={preview}
+                onChange={(v) => setOpts((o) => ({ ...o, [key]: v }))}
+              />
+            );
+          })}
       </div>
       {error && <p className="error">{t(error)}</p>}
       <div className="row end">

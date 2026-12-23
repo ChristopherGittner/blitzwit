@@ -12,6 +12,9 @@ import { MEDIA_NAME } from '../shared/media.js';
 import { MUSIC, QUESTION_TYPES, SOUNDTRACK_SLOTS, THEMES } from '../shared/types.js';
 
 const musicRef = z.string().regex(/^custom:[A-Za-z0-9_-]{8,40}$/);
+const lobbyMusic = z.union([z.enum(MUSIC as [string, ...string[]]), musicRef]);
+const builtInOrRef = z.union([z.literal('builtin'), musicRef]);
+export const musicDefaultsSchema = z.object({ lobby: lobbyMusic, question: builtInOrRef, podium: builtInOrRef });
 
 // ---------- building blocks ----------
 
@@ -231,9 +234,9 @@ export const gameOptions = z
     powerUps: z.boolean(),
     battleRoyale: z.boolean(),
     teamCount: z.number().int(),
-    music: z.union([z.enum(MUSIC as [string, ...string[]]), musicRef]),
-    questionMusic: z.union([z.literal('default'), musicRef]),
-    podiumMusic: z.union([z.literal('default'), musicRef]),
+    music: z.union([z.literal('default'), lobbyMusic]),
+    questionMusic: z.union([z.literal('default'), builtInOrRef]),
+    podiumMusic: z.union([z.literal('default'), builtInOrRef]),
   })
   .partial();
 

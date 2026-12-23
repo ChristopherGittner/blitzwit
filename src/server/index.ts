@@ -8,10 +8,9 @@ import { randomId, sanitizeQuestion, sanitizeQuiz, validateForPlay } from '../sh
 import {
   APP_NAME,
   DEFAULT_OPTIONS,
-  MUSIC,
-  customMusic,
-  customMusicId,
   type SoundtrackSlot,
+  type SoundtrackList,
+  type MusicDefaults,
   TEAM_COUNT_MAX,
   type AppConfig,
   type ContentReportReason,
@@ -26,7 +25,6 @@ import {
   OPEN_RESULT_DAYS,
   type OpenHostingSettings,
   type Report,
-  type MusicId,
   type Quiz,
   type User,
 } from '../shared/types.js';
@@ -42,6 +40,7 @@ import { quizAsText, sniffAudio, sniffImage } from '../shared/media.js';
 import helmet from 'helmet';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import proxyaddr from 'proxy-addr';
+import { resolveDefaults, resolveMusic } from './music.js';
 import * as V from './schemas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -55,6 +54,9 @@ const store = new Store(DATA_DIR);
 await store.init();
 const challenges = new Challenges(store);
 const openSettings = (): OpenHostingSettings => ({ ...DEFAULT_OPEN_HOSTING, ...(store.getSetting<Partial<OpenHostingSettings>>('openHosting') ?? {}) });
+const slotOf = (id: string) => store.getSoundtrack(id)?.slot;
+const musicDefaults = (): MusicDefaults => resolveDefaults(store.getSetting<Partial<MusicDefaults>>('musicDefaults'), slotOf);
+const soundtrackList = (): SoundtrackList => ({ tracks: store.listSoundtracks(), defaults: musicDefaults() });
 const openFiles = new OpenFiles(DATA_DIR, openSettings);
 await openFiles.init(store.listOpenChallenges().map((c) => c.open!.media));
 
@@ -649,7 +651,7 @@ const requireOpen = (_req: Request, res: Response, next: NextFunction) => {
   if (!openSettings().enabled) return res.status(403).json({ error: 'error.openClosed' });
   next();
 };
-openApi.get('/soundtracks', requireOpen, (_req, res) => res.json(store.listSoundtracks()));
+openApi.get('/soundtracks', requireOpen, (_req, res) => res.json(soundtrackList()));
 
 /** Step 1: the quiz itself plus the list of files it needs. */
 openApi.post(
@@ -778,7 +780,12 @@ const AUDIO_TYPES: Record<string, string> = {
   'audio/webm': 'webm',
 };
 
-api.get('/soundtracks', (_req, res) => res.json(store.listSoundtracks()));
+api.get('/soundtracks', (_req, res) => res.json(soundtrackList()));
+
+api.put('/admin/music-defaults', requireAdmin, V.body(V.musicDefaultsSchema), wrap((req, res) => {
+  store.setSetting('musicDefaults', req.body);
+  res.json(soundtrackList());
+}));
 
 // Short audio clips for "audio" questions; any signed-in host may upload them.
 api.post(
@@ -1034,6 +1041,7 @@ function cleanOptions(raw: unknown): GameOptions {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const bool = (k: keyof GameOptions): boolean => (typeof o[k] === 'boolean' ? (o[k] as boolean) : (DEFAULT_OPTIONS[k] as boolean));
   const teamCount = Number(o.teamCount);
+  const defaults = musicDefaults();
   return {
     shuffleAnswers: bool('shuffleAnswers'),
     streakBonus: bool('streakBonus'),
@@ -1044,16 +1052,10 @@ function cleanOptions(raw: unknown): GameOptions {
     powerUps: bool('powerUps'),
     battleRoyale: bool('battleRoyale'),
     teamCount: Number.isInteger(teamCount) ? Math.min(Math.max(teamCount, 2), TEAM_COUNT_MAX) : DEFAULT_OPTIONS.teamCount,
-    music: MUSIC.includes(o.music as MusicId) ? (o.music as MusicId) : soundtrackRef(o.music, 'lobby') ?? DEFAULT_OPTIONS.music,
-    questionMusic: soundtrackRef(o.questionMusic, 'question') ?? 'default',
-    podiumMusic: soundtrackRef(o.podiumMusic, 'podium') ?? 'default',
+    music: resolveMusic(o.music, 'lobby', defaults, slotOf),
+    questionMusic: resolveMusic(o.questionMusic, 'question', defaults, slotOf),
+    podiumMusic: resolveMusic(o.podiumMusic, 'podium', defaults, slotOf),
   };
-}
-
-/** Keeps a `custom:<id>` music option only if that soundtrack exists and fits the slot. */
-function soundtrackRef(value: unknown, slot: SoundtrackSlot): `custom:${string}` | undefined {
-  const id = typeof value === 'string' ? customMusicId(value) : undefined;
-  return id && store.getSoundtrack(id)?.slot === slot ? (customMusic(id) as `custom:${string}`) : undefined;
 }
 
 function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string | undefined): Game {

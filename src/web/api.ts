@@ -29,7 +29,9 @@ import type {
   ReportSummary,
   Role,
   Soundtrack,
+  SoundtrackList,
   SoundtrackSlot,
+  MusicDefaults,
   User,
   OpenHostingSettings,
 } from '../shared/types';
@@ -171,7 +173,8 @@ const remote = {
   aiSettings: () => req<AiSettings>('GET', '/api/admin/ai'),
   saveAiSettings: (s: Omit<AiSettings, 'apiKeySet'>) => req<AiSettings>('PUT', '/api/admin/ai', s),
   generateQuiz: (input: AiGenerateInput) => req<Quiz>('POST', '/api/ai/generate', input),
-  soundtracks: () => req<Soundtrack[]>('GET', '/api/soundtracks'),
+  soundtracks: () => req<SoundtrackList>('GET', '/api/soundtracks'),
+  saveMusicDefaults: (d: MusicDefaults) => req<SoundtrackList>('PUT', '/api/admin/music-defaults', d),
   uploadSoundtrack: (file: File, name: string, slot: SoundtrackSlot) =>
     req<Soundtrack>(
       'POST',
