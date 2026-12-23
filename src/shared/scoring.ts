@@ -11,6 +11,8 @@ export function normalizeText(s: string): string {
     .replace(/[̀-ͯ]/g, '')
     .replace(/ß/g, 'ss')
     .toLowerCase()
+    // Letters that are not "base + accent". Without ı, Turkish answers in capitals would never match.
+    .replace(/[ıłøđ]/g, (c) => ({ ı: 'i', ł: 'l', ø: 'o', đ: 'd' })[c]!)
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }

@@ -32,6 +32,9 @@ function mkGame(q = quiz, opts: Partial<typeof DEFAULT_OPTIONS> = {}) {
 test('text normalisation handles case, accents and ß', () => {
   assert.equal(normalizeText('  MÜNCHEN '), 'munchen');
   assert.equal(normalizeText('Straße'), 'strasse');
+  assert.equal(normalizeText('KAPI'), normalizeText('kapı'));
+  assert.equal(normalizeText('İstanbul'), 'istanbul');
+  assert.equal(normalizeText('Łódź'), 'lodz');
 });
 
 test('quiz validation finds problems', () => {

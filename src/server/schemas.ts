@@ -5,6 +5,7 @@
  * Deeper normalisation (defaults, clamping, type-specific rules) still happens in
  * sanitizeQuiz / the game engine; the schemas make sure only well-formed data gets there.
  */
+import { LANGS } from '../shared/langs.js';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { MAX_ITEMS, MAX_QUESTIONS } from '../shared/quiz.js';
@@ -26,7 +27,7 @@ export const newPassword = z.string().min(8).max(200);
 export const email = z.string().trim().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 const username = z.string().trim().min(3).max(32);
 const displayName = s(40).optional();
-const lang = z.enum(['en', 'de']).optional();
+const lang = z.enum(LANGS).optional();
 
 /**
  * Image and media URLs: our own uploads/samples or http(s) links.
@@ -105,7 +106,7 @@ export const aiGenerateSchema = z
     topic: s(200).optional(),
     text: s(20000).optional(),
     count: z.number().int().min(3).max(30),
-    lang: z.enum(['en', 'de']),
+    lang: z.enum(LANGS),
     types: z.array(z.enum(['quiz', 'truefalse', 'order', 'estimate', 'typeanswer'])).min(1).max(5),
     difficulty: z.enum(['easy', 'medium', 'hard']),
     theme: s(20).optional(),

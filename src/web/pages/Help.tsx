@@ -1,13 +1,31 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { isScored, LIVE_ONLY_TYPES, QUESTION_TYPES, type QuestionType } from '../../shared/types';
 import { LangSwitch, Logo } from '../components';
 import { Preview } from '../help/Preview';
-import { HELP_BASICS, HELP_TEXTS } from '../help/texts';
+import { HELP, type HelpTexts } from '../help/texts';
 import { useI18n } from '../i18n';
 import { TYPE_GROUPS, TYPE_ICONS } from '../questionTypes';
 
+/** Keeps the old language on screen until the new one is here. */
+function useHelpTexts() {
+  const { lang } = useI18n();
+  const [loaded, setLoaded] = useState<{ lang: string; texts: HelpTexts }>();
+  useEffect(() => {
+    let current = true;
+    HELP[lang]()
+      .catch(() => HELP.en())
+      .then((m) => current && setLoaded({ lang, texts: m.default }))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [lang]);
+  return loaded;
+}
+
 /** Public help: an overview of all question types, and one page per type. */
 export function Help({ type }: { type?: string }) {
+  const help = useHelpTexts();
   const known = QUESTION_TYPES.find((x) => x === type);
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, which React would take for a cleanup function.
@@ -21,7 +39,7 @@ export function Help({ type }: { type?: string }) {
         </a>
         <LangSwitch />
       </header>
-      {known ? <TypePage key={known} type={known} /> : <Overview />}
+      {help && (known ? <TypePage key={`${help.lang}-${known}`} type={known} help={help.texts} /> : <Overview help={help.texts} />)}
     </div>
   );
 }
@@ -36,9 +54,8 @@ function Tags({ type }: { type: QuestionType }) {
   );
 }
 
-function Overview() {
-  const { t, lang } = useI18n();
-  const basics = HELP_BASICS[lang];
+function Overview({ help }: { help: HelpTexts }) {
+  const { t } = useI18n();
   return (
     <>
       <h1>{t('help.title')}</h1>
@@ -52,7 +69,7 @@ function Overview() {
                 <span className="help-icon">{TYPE_ICONS[type]}</span>
                 <span>
                   <strong>{t(`qt.${type}`)}</strong>
-                  <span className="help-short">{HELP_TEXTS[lang][type].short}</span>
+                  <span className="help-short">{help.types[type].short}</span>
                 </span>
               </a>
             ))}
@@ -62,7 +79,7 @@ function Overview() {
       <section>
         <h2>{t('help.howItRuns')}</h2>
         <ol className="help-flow">
-          {basics.steps.map(([title, text]) => (
+          {help.steps.map(([title, text]) => (
             <li key={title} className="card">
               <strong>{title}</strong>
               <p>{text}</p>
@@ -73,7 +90,7 @@ function Overview() {
       <section>
         <h2>{t('help.forAll')}</h2>
         <dl className="card help-rules">
-          {basics.rules.map(([title, text]) => (
+          {help.rules.map(([title, text]) => (
             <div key={title}>
               <dt>{title}</dt>
               <dd>{text}</dd>
@@ -85,9 +102,9 @@ function Overview() {
   );
 }
 
-function TypePage({ type }: { type: QuestionType }) {
-  const { t, lang } = useI18n();
-  const h = HELP_TEXTS[lang][type];
+function TypePage({ type, help }: { type: QuestionType; help: HelpTexts }) {
+  const { t } = useI18n();
+  const h = help.types[type];
   const at = QUESTION_TYPES.indexOf(type);
   const link = (other: QuestionType | undefined, text: (name: string) => string) =>
     other ? (
@@ -109,7 +126,7 @@ function TypePage({ type }: { type: QuestionType }) {
         <Tags type={type} />
       </div>
       <p className="help-lead">{h.short}</p>
-      <Preview type={type} />
+      <Preview type={type} texts={help.samples} />
       <div className="help-facts">
         <section className="card">
           <h3>🖥️ {t('help.bigScreen')}</h3>

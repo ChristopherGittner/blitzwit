@@ -13,11 +13,18 @@ The logo, favicon, answer shapes (star, bolt, heart, drop, leaf, moon) and backd
 original SVG/CSS made for Blitzwit (MIT). So is the treasure island map used by the sample
 quizzes (`public/samples/island.svg`). Emoji are rendered by the user's system font.
 
+## Flags
+
+The flags in the language dialog (`src/web/flags/`) are from
+[country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons), MIT license, see
+`src/web/flags/LICENSE`.
+
 ## Fonts
 
 | Component | License | Source |
 | --- | --- | --- |
 | Fredoka (via `@fontsource/fredoka`) | SIL Open Font License 1.1 | https://github.com/hafontia-zz/Fredoka |
+| Baloo 2 (via `@fontsource/baloo-2`) | SIL Open Font License 1.1 | https://github.com/EkType/Baloo2 |
 
 ## Runtime libraries
 

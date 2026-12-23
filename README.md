@@ -4,7 +4,8 @@ A self-hostable, open source live quiz game. The host shows questions on a big s
 players join from their phones with a 6-digit PIN (or QR code), answer against the clock,
 and race up the leaderboard to the podium.
 
-English and German are built in. All music and sound effects are synthesized live in the
+The interface speaks English, German, Spanish, French, Italian, Portuguese, Dutch, Polish and
+Turkish. All music and sound effects are synthesized live in the
 browser, so there are no audio files and no third-party audio licenses.
 
 ## Features
@@ -48,7 +49,8 @@ browser, so there are no audio files and no third-party audio licenses.
   `generate_quiz` prompt.
 - **Reports**: every live game and challenge is saved; per-player, per-team and per-question
   views; CSV export (UTF-8, semicolon-separated, opens correctly in Excel EN/DE).
-- **i18n**: English and German, detected from the browser and switchable anywhere.
+- **Nine languages**: English, German, Spanish, French, Italian, Portuguese (Brazil), Dutch, Polish
+  and Turkish. Blitzwit follows the browser until someone picks a language in the dialog.
 - **Playful UI**: animated backdrop, pop-in animations, countdown ring, animated answer bars,
   leaderboard slide-ins, drumroll + fanfare podium with confetti, phone vibration on results.
 
@@ -240,8 +242,8 @@ and how to report vulnerabilities.
 
 If strangers will use your instance, Settings has what you need on the app side:
 
-- **Legal pages**: imprint, privacy policy and terms of use, in English and German. Every screen
-  links to the pages that have text, including the player join page.
+- **Legal pages**: imprint, privacy policy and terms of use, in English and German (other
+  languages show the English text). Every screen links to the pages that have text, including the player join page.
 - **Data retention**: game reports (player nicknames and answers) and finished challenges are
   deleted after the number of days you set.
 - **Account deletion**: hosts can delete their own account and everything it owns under Account.
@@ -306,6 +308,16 @@ src/server   Express + Socket.IO server, game state machine, SQLite store (node:
 src/web      React client: home/join, player, host big screen, editor, reports
 src/web/audio.ts   the synthesizer for all music and sound effects
 ```
+
+### Adding a language
+
+1. Add it to `src/shared/langs.ts`. The type check then lists everything that is missing.
+2. Translate `src/web/locales/en.ts` and `src/web/locales/help/en.ts` into files with the new
+   language code, and add them to the loaders in `src/web/i18n.ts` and `src/web/help/texts.ts`.
+3. Add the emails in `src/server/mailTexts.ts` and a 3:2 flag in `src/web/flags/`.
+4. Run `npm test`. It checks for missing texts, placeholders such as `{name}`, and the help examples.
+
+The fonts cover Latin letters. Other scripts use the system font.
 
 ## Name and branding
 

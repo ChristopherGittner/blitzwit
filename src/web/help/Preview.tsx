@@ -19,6 +19,7 @@ import { HostStage } from '../pages/HostLive';
 import { PlayerPhase, resultClass } from '../pages/Play';
 import { DeviceFrame } from './DeviceFrame';
 import { addAnswer, CROWD, doorbellUrl, makeSample, YOU } from './samples';
+import type { SampleTexts } from './texts';
 
 type Step = 'question' | 'buzzed' | 'ideas' | 'vote' | 'result';
 
@@ -33,9 +34,9 @@ const LOCKED_MS = 1100;
 const TIME_LEFT = 0.7;
 
 /** Big screen and phone side by side, made of the real game screens and an example question. The phone can be used. */
-export function Preview({ type }: { type: QuestionType }) {
+export function Preview({ type, texts }: { type: QuestionType; texts: SampleTexts }) {
   const { t, lang } = useI18n();
-  const sample = useMemo(() => makeSample(type, lang), [type, lang]);
+  const sample = useMemo(() => makeSample(type, texts), [type, texts]);
   const { shuffle } = sample;
   const [q, setQ] = useState(sample.q);
   useEffect(() => setQ(type === 'audio' ? { ...sample.q, audio: { url: doorbellUrl(), start: 0, end: 0 } } : sample.q), [sample, type]);

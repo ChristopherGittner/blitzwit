@@ -11,9 +11,12 @@
   --fg: #fff;
   --radius: 18px;
   --shadow: 0 6px 0 var(--ink);
-  font-family: 'Fredoka', ui-rounded, 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Fredoka', 'Baloo 2', ui-rounded, 'Segoe UI', system-ui, sans-serif;
   color: var(--ink);
 }
+/* Fredoka has no ş, ğ, ń or ż. One font for whole words looks better than a mix. */
+:lang(pl) body,
+:lang(tr) body { font-family: 'Baloo 2', 'Fredoka', ui-rounded, 'Segoe UI', system-ui, sans-serif; line-height: 1.25; }
 
 * {
   box-sizing: border-box;
@@ -240,17 +243,45 @@ a {
 .join-card { width: min(380px, 92vw); display: flex; flex-direction: column; gap: 14px; }
 .host-link { color: var(--cream); font-weight: 600; text-decoration: none; opacity: 0.85; }
 .host-link:hover { opacity: 1; text-decoration: underline; }
-.lang-switch { display: inline-flex; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; background: #fff; }
-.lang-switch button {
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
   font: inherit;
   font-weight: 700;
-  border: 0;
-  background: transparent;
+  color: var(--ink);
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
   padding: 5px 10px;
   cursor: pointer;
-  color: var(--ink);
 }
-.lang-switch button.active { background: var(--sun); }
+.flag { width: 24px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(27, 29, 77, 0.35); flex-shrink: 0; }
+.lang-dialog h2 { margin: 0; }
+.lang-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.lang-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ink);
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  padding: 9px 10px;
+  cursor: pointer;
+}
+.lang-option:hover { background: #f1f0fa; }
+.lang-option[aria-pressed="true"] { background: var(--sun); }
+.lang-option .flag { width: 30px; height: 20px; }
+@media (max-width: 400px) {
+  .lang-grid .lang-option { gap: 7px; padding: 9px 8px; font-size: 0.93rem; }
+}
+.lang-option small { display: block; font-weight: 400; }
 .sound-toggles { display: inline-flex; gap: 6px; }
 
 /* ---------- pages ---------- */

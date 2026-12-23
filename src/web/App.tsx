@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { detectLang, I18nContext, makeT, type Lang } from './i18n';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { browserLang, I18nContext, loadLang, makeT, savedLang, saveLang, type Lang } from './i18n';
 import { audio } from './audio';
 import { Backdrop } from './components';
 import { Home } from './pages/Home';
@@ -37,20 +37,41 @@ export function queryParam(name: string): string | null {
   return new URLSearchParams(q).get(name);
 }
 
-export function App() {
-  const [lang, setLangState] = useState<Lang>(detectLang);
+/** startLang has to be loaded already. */
+export function App({ startLang }: { startLang: Lang }) {
+  const [lang, setLangState] = useState(startLang);
+  const [choice, setChoice] = useState(savedLang);
+  const wanted = useRef(startLang);
+  const show = useCallback(async (l: Lang) => {
+    wanted.current = l;
+    // Without the texts (offline, server just updated) the screen stays in its language.
+    await loadLang(l).then(
+      () => wanted.current === l && setLangState(l),
+      () => undefined,
+    );
+  }, []);
   const route = useRoute();
   const ctx = useMemo(
     () => ({
       lang,
-      setLang: (l: Lang) => {
-        localStorage.setItem('bw.lang', l);
-        setLangState(l);
+      choice,
+      setLang: (l: Lang | null) => {
+        saveLang(l);
+        setChoice(l);
+        void show(l ?? browserLang());
       },
       t: makeT(lang),
     }),
-    [lang],
+    [lang, choice, show],
   );
+  useEffect(() => {
+    // Follow the browser while nothing was picked.
+    const onChange = () => {
+      if (!savedLang()) void show(browserLang());
+    };
+    window.addEventListener('languagechange', onChange);
+    return () => window.removeEventListener('languagechange', onChange);
+  }, [show]);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);

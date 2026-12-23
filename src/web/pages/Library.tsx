@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { OPEN_RESULT_DAYS, AI_QUESTION_TYPES, DEFAULT_OPTIONS, THEMES, type AiGenerateInput, type StorageUsage, type AiQuestionType, type ThemeId, TEAM_COUNT_MAX, customMusic, customMusicId, type GameOptions, type QuizSummary, type SoundtrackList, type SoundtrackSlot } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
 import { formatBytes, LangSwitch, Logo, Modal, ZoomQr, ToolIcon } from '../components';
+import { LANGS, LANGUAGES, type Lang } from '../../shared/langs';
 import { useI18n } from '../i18n';
 import { MusicSelect, useMusicPreview } from '../music';
 
@@ -448,7 +449,7 @@ function GenerateDialog({ ready, admin, onClose }: { ready: boolean; admin: bool
   const [topic, setTopic] = useState('');
   const [text, setText] = useState('');
   const [count, setCount] = useState(10);
-  const [quizLang, setQuizLang] = useState<'en' | 'de'>(lang === 'de' ? 'de' : 'en');
+  const [quizLang, setQuizLang] = useState<Lang>(lang);
   const [difficulty, setDifficulty] = useState<AiGenerateInput['difficulty']>('medium');
   const [types, setTypes] = useState<AiQuestionType[]>(['quiz', 'truefalse', 'order', 'estimate']);
   const [theme, setTheme] = useState<ThemeId>('lagoon');
@@ -519,9 +520,12 @@ function GenerateDialog({ ready, admin, onClose }: { ready: boolean; admin: bool
         </label>
         <label className="field">
           {t('ai.language')}
-          <select className="select" value={quizLang} onChange={(e) => setQuizLang(e.target.value as 'en' | 'de')} disabled={busy}>
-            <option value="en">English</option>
-            <option value="de">Deutsch</option>
+          <select className="select" value={quizLang} onChange={(e) => setQuizLang(e.target.value as Lang)} disabled={busy}>
+            {LANGS.map((l) => (
+              <option key={l} value={l}>
+                {LANGUAGES[l].name}
+              </option>
+            ))}
           </select>
         </label>
         <label className="field">

@@ -1,3 +1,4 @@
+import type { Lang } from './langs.js';
 // Shared data model for server and web client.
 
 export const APP_NAME = 'Blitzwit';
@@ -766,7 +767,7 @@ export interface AiGenerateInput {
   topic?: string;
   text?: string;
   count: number;
-  lang: 'en' | 'de';
+  lang: Lang;
   types: AiQuestionType[];
   difficulty: 'easy' | 'medium' | 'hard';
   theme?: ThemeId;

@@ -1,4 +1,4 @@
-import type { Lang } from '../i18n';
+import type { Lang } from '../../shared/langs';
 import type { QuestionType } from '../../shared/types';
 
 export interface TypeHelp {
@@ -17,388 +17,59 @@ export interface TypeHelp {
   tip: string;
 }
 
-const en: Record<QuestionType, TypeHelp> = {
-  quiz: {
-    short: 'The classic: pick the right answer from up to six tiles.',
-    screen: 'The question with the countdown, and one coloured tile with its own shape per answer. A counter shows how many players have answered.',
-    phone: 'The same coloured tiles. One tap sends the answer. If several answers are right, players select them and press Submit.',
-    results: 'Bars show how many players picked each answer. Right answers get a check mark, the others fade.',
-    points: 'With one right answer, that tile scores. With several, every selected tile has to be right, but players don’t have to find them all.',
-    setup: ['2 to 6 answers', 'A check mark on every right answer'],
-    tip: 'Four answers of similar length work best. Turn on “Shuffle answer order” when you start the game to mix the tiles.',
-  },
-  truefalse: {
-    short: 'A statement that is either true or false.',
-    screen: 'The statement with the countdown and two big tiles, True and False.',
-    phone: 'Two large buttons, True and False. One tap sends the answer.',
-    results: 'Two bars show how the room was split, with a check mark on the right one.',
-    points: 'The right tile scores.',
-    setup: ['A statement instead of a question', 'Whether it is true or false'],
-    tip: 'Good for a quick warm-up. A short time limit of 5 or 10 seconds keeps it exciting.',
-  },
-  typeanswer: {
-    short: 'Players type the answer themselves, with nothing to choose from.',
-    screen: 'Only the question, the countdown and your picture or video, if you added one.',
-    phone: 'A text field for up to 60 characters and a Submit button.',
-    results: 'The accepted answers, followed by what players typed most often, marked right or wrong.',
-    points: 'The answer has to match one of your accepted answers. Capital letters, accents and punctuation don’t matter, but typos do.',
-    setup: ['1 to 10 accepted answers'],
-    tip: 'Add other spellings and short forms as accepted answers, such as “USA” and “United States”.',
-  },
-  slider: {
-    short: 'Players drag a slider to the right number.',
-    screen: 'The question with the countdown and the lowest and highest value.',
-    phone: 'A slider that starts in the middle, with the chosen number in large digits above it.',
-    results: 'The right value on a number line, with a dot for every player’s answer.',
-    points: 'Every answer within your tolerance scores. An exact hit earns full points, and the edge of the tolerance earns half.',
-    setup: ['Lowest and highest value, and the step size', 'The right value', 'A tolerance: 0 means only an exact hit counts'],
-    tip: 'Good for years and percentages. For a wide range, set a tolerance, because the exact value is hard to hit on a phone.',
-  },
-  pin: {
-    short: 'Players tap the right spot in a picture.',
-    screen: 'The question with the countdown and your picture. The right area stays hidden.',
-    phone: 'The same picture. A tap places a pin, which can be moved until the player locks it in.',
-    results: 'The right area appears in the picture, along with a dot for every player: green if right, red if wrong.',
-    points: 'A pin inside the area scores. How close it is to the centre makes no difference.',
-    setup: ['A picture', 'The right area: click the picture to place it, then set its size'],
-    tip: 'Make the area a little larger than the target. Fingers on small screens are not precise.',
-  },
-  order: {
-    short: 'Players put shuffled items in the right order.',
-    screen: 'The question with the countdown and all items, shuffled.',
-    phone: 'The shuffled items as a list. Players tap them one after the other, and each gets its number. A second tap takes it back.',
-    results: 'The right order, numbered, and how many players got it right.',
-    points: 'The whole order has to be right. There are no points for a partly right order.',
-    setup: ['2 to 6 items, entered in the right order'],
-    tip: 'Say in the question which end comes first, such as “from smallest to largest”.',
-  },
-  estimate: {
-    short: 'Players guess a number, and close guesses score too.',
-    screen: 'The question with the countdown and a call to type the best guess, including the unit.',
-    phone: 'A number field with the unit next to it.',
-    results: 'The right number and the three closest guesses with the players’ names.',
-    points: 'Every guess within your margin scores. An exact hit earns full points, dropping to 10 % at the edge of the margin.',
-    setup: ['The right number', 'The margin that still scores', 'A unit, if you like'],
-    tip: 'Unlike the slider, players get no hint about the range. Choose a generous margin for numbers nobody knows exactly.',
-  },
-  match: {
-    short: 'Players connect items that belong together.',
-    screen: 'The question with the countdown and two columns. The right column is shuffled.',
-    phone: 'Both columns. Players tap an item on the left, then its partner on the right. Each pair gets its own colour.',
-    results: 'All correct pairs side by side, and how many players had everything right.',
-    points: 'All pairs have to be right. There are no points for some of them.',
-    setup: ['2 to 6 pairs'],
-    tip: 'Every item needs exactly one possible partner. Allow at least 30 seconds.',
-  },
-  groups: {
-    short: 'Players sort items into two or three groups.',
-    screen: 'The question with the countdown, the group names in colour and all items, shuffled.',
-    phone: 'Every item with one button per group. Submit works once every item has a group.',
-    results: 'One box per group with the items that belong there, and how many players had everything right.',
-    points: 'All items have to be in the right group. There are no points for some of them.',
-    setup: ['2 or 3 group names', '2 to 8 items, each with its right group'],
-    tip: 'Keep the names short so that the buttons fit on a phone.',
-  },
-  oddone: {
-    short: 'Several things belong together. Players find the one that doesn’t.',
-    screen: 'The question with the countdown and the answers as coloured tiles, always shuffled.',
-    phone: 'The same coloured tiles. One tap sends the answer.',
-    results: 'Bars show how many players picked each tile. The odd one out gets the check mark.',
-    points: 'The odd one out scores.',
-    setup: ['3 to 6 answers', 'The one that doesn’t fit, marked with 🙃'],
-    tip: 'Check that no second answer could be the odd one for another reason. Then ask the room why it doesn’t fit.',
-  },
-  audio: {
-    short: 'Players hear a sound or a piece of music and pick the answer.',
-    screen: 'The question with the countdown, a loudspeaker and the answers as coloured tiles. The clip starts by itself, and a click on the loudspeaker plays it again.',
-    phone: 'The coloured tiles. In a live game the sound comes only from the big screen.',
-    results: 'Bars show how many players picked each answer. The right one gets a check mark.',
-    points: 'Works like the quiz question: with several right answers, every selected tile has to be right.',
-    setup: ['An audio file or a link to one, with start and end if you need only a part', '2 to 6 answers with the right ones marked'],
-    tip: 'Test the volume in the room first. The question music stays off while the clip plays.',
-  },
-  buzzer: {
-    short: 'The fastest player to buzz answers out loud, and you decide whether it’s right.',
-    screen: 'The question with the countdown. When someone buzzes, the clock stops and the name appears, with the buttons Right and Wrong for you.',
-    phone: 'One big red buzzer. The first player to press it is asked to say the answer. The others see who was faster.',
-    results: 'The name of the player who got it and the right answer from your answer key.',
-    points: 'Only the player who answers correctly scores, and the time until the buzz counts. After a wrong answer that player is out, the clock runs on and the others can buzz.',
-    setup: ['An answer key, if you like. During the game, only you can see it by holding “Hold to see the answer”'],
-    tip: 'Read the question aloud. This type needs you in the room, so self-paced challenges leave it out.',
-  },
-  poll: {
-    short: 'A vote with up to six options and no right answer.',
-    screen: 'The question with the countdown and one coloured tile per option.',
-    phone: 'The same coloured tiles. One tap casts the vote.',
-    results: 'Bars show how many votes each option got.',
-    setup: ['2 to 6 options'],
-    tip: 'A poll on the topic makes a good opener, because nobody can be wrong.',
-  },
-  scale: {
-    short: 'Players rate something in up to ten steps.',
-    screen: 'The question with the countdown and both ends of the scale.',
-    phone: 'One button per step with your labels below. Players select a number and press Submit.',
-    results: 'A bar for each step and the average.',
-    setup: ['2 to 10 steps', 'A label for each end, such as “Not at all” and “Completely”'],
-    tip: 'An odd number of steps has a neutral middle. An even number makes everyone lean to one side.',
-  },
-  nps: {
-    short: '“How likely are you to recommend us?” from 0 to 10, with the Net Promoter Score worked out for you.',
-    screen: 'The question with the countdown and the scale from 0 to 10.',
-    phone: 'Eleven buttons from red to green. Players select a number and press Submit.',
-    results: 'A bar for each number, the score, and how many promoters (9 and 10), passives (7 and 8) and detractors (0 to 6) there are.',
-    setup: ['Only the question. The scale is fixed'],
-    tip: 'The score is the percentage of promoters minus the percentage of detractors, so it runs from −100 to 100.',
-  },
-  droppin: {
-    short: 'Players place a pin in a picture to share an opinion.',
-    screen: 'The question with the countdown and your picture.',
-    phone: 'The same picture. A tap places a pin, which can be moved until the player locks it in.',
-    results: 'The picture with a dot for every player.',
-    setup: ['A picture, such as a map, a floor plan or a design'],
-    tip: 'Try “Where are you from?” on a map, or “What catches your eye first?” on a design.',
-  },
-  wordcloud: {
-    short: 'Everyone sends a word, and together they form a cloud.',
-    screen: 'The question with the countdown. The words stay hidden until the time is up.',
-    phone: 'A text field for up to 40 characters.',
-    results: 'All answers as a cloud. The more players sent the same word, the larger it is.',
-    setup: ['Only the question'],
-    tip: 'Ask for one word. The same words then add up, even if some people write them in capitals.',
-  },
-  openended: {
-    short: 'Players answer in their own words.',
-    screen: 'The question with the countdown. The answers stay hidden until the time is up.',
-    phone: 'A larger text field for up to 250 characters.',
-    results: 'Every answer on its own note, without names.',
-    setup: ['Only the question'],
-    tip: 'Allow at least 60 seconds. The report shows later who wrote what.',
-  },
-  brainstorm: {
-    short: 'Players collect ideas, then vote for the best ones.',
-    screen: 'The question with the countdown. Then all ideas appear on notes and you start the vote, which lasts 30 seconds.',
-    phone: 'Up to three fields for ideas. In the vote, players pick up to three favourites from the ideas of the others.',
-    results: 'All ideas sorted by votes, with a cup for the winner.',
-    setup: ['1 to 3 ideas per player'],
-    tip: 'Talk about the ideas before you start the vote. In self-paced challenges, ideas are collected without a vote.',
-  },
-  slide: {
-    short: 'A page for information between questions, with nothing to answer.',
-    screen: 'Your heading and text with a picture or video. There is no countdown: the slide stays until you go on.',
-    phone: 'A request to look at the big screen, with the heading of the slide.',
-    results: 'Slides have no results. The next question follows directly.',
-    setup: ['A heading', 'Text, a picture or a video, if you like'],
-    tip: 'Use slides for a welcome, a new chapter or the story behind an answer.',
-  },
-};
+type Four = [string, string, string, string];
+type Six = [string, string, string, string, string, string];
 
-const de: Record<QuestionType, TypeHelp> = {
-  quiz: {
-    short: 'Der Klassiker: die richtige Antwort aus bis zu sechs Kacheln wählen.',
-    screen: 'Die Frage mit dem Countdown und für jede Antwort eine farbige Kachel mit eigener Form. Ein Zähler zeigt, wie viele Spieler schon geantwortet haben.',
-    phone: 'Dieselben farbigen Kacheln. Ein Tipp schickt die Antwort ab. Sind mehrere Antworten richtig, wählen die Spieler sie aus und drücken auf „Absenden“.',
-    results: 'Balken zeigen, wie oft jede Antwort gewählt wurde. Richtige Antworten bekommen einen Haken, die anderen verblassen.',
-    points: 'Bei einer richtigen Antwort gibt diese Kachel Punkte. Bei mehreren muss jede ausgewählte Kachel richtig sein, aber die Spieler müssen nicht alle finden.',
-    setup: ['2 bis 6 Antworten', 'Ein Haken an jeder richtigen Antwort'],
-    tip: 'Am besten funktionieren vier etwa gleich lange Antworten. Mit „Antworten mischen“ beim Spielstart stehen die Kacheln in zufälliger Reihenfolge.',
-  },
-  truefalse: {
-    short: 'Eine Aussage, die entweder wahr oder falsch ist.',
-    screen: 'Die Aussage mit dem Countdown und zwei große Kacheln, Wahr und Falsch.',
-    phone: 'Zwei große Tasten, Wahr und Falsch. Ein Tipp schickt die Antwort ab.',
-    results: 'Zwei Balken zeigen, wie sich die Spieler entschieden haben. Der richtige bekommt einen Haken.',
-    points: 'Die richtige Kachel gibt Punkte.',
-    setup: ['Eine Aussage statt einer Frage', 'Ob sie wahr oder falsch ist'],
-    tip: 'Gut zum Aufwärmen. Mit 5 oder 10 Sekunden Zeit bleibt es spannend.',
-  },
-  typeanswer: {
-    short: 'Die Spieler tippen die Antwort selbst ein, ohne Auswahl.',
-    screen: 'Nur die Frage, der Countdown und dein Bild oder Video, falls du eines hinzugefügt hast.',
-    phone: 'Ein Textfeld für bis zu 60 Zeichen und die Taste „Absenden“.',
-    results: 'Die akzeptierten Antworten und darunter die häufigsten Eingaben der Spieler, als richtig oder falsch markiert.',
-    points: 'Die Antwort muss mit einer deiner akzeptierten Antworten übereinstimmen. Großschreibung, Akzente und Satzzeichen sind egal, Tippfehler nicht.',
-    setup: ['1 bis 10 akzeptierte Antworten'],
-    tip: 'Trag auch andere Schreibweisen ein, zum Beispiel „München“ und „Muenchen“.',
-  },
-  slider: {
-    short: 'Die Spieler ziehen einen Regler auf die richtige Zahl.',
-    screen: 'Die Frage mit dem Countdown und dem kleinsten und größten Wert.',
-    phone: 'Ein Regler, der in der Mitte startet, darüber groß die gewählte Zahl.',
-    results: 'Der richtige Wert auf einem Zahlenstrahl, mit einem Punkt für die Antwort jedes Spielers.',
-    points: 'Jede Antwort innerhalb der Toleranz gibt Punkte. Ein genauer Treffer bringt die volle Punktzahl, der Rand der Toleranz die Hälfte.',
-    setup: ['Kleinster und größter Wert und die Schrittweite', 'Der richtige Wert', 'Eine Toleranz: Bei 0 zählt nur der genaue Treffer'],
-    tip: 'Gut für Jahreszahlen und Prozentwerte. Gib bei einem großen Bereich eine Toleranz an, denn der genaue Wert ist auf dem Handy schwer zu treffen.',
-  },
-  pin: {
-    short: 'Die Spieler tippen auf die richtige Stelle in einem Bild.',
-    screen: 'Die Frage mit dem Countdown und dein Bild. Der richtige Bereich bleibt verborgen.',
-    phone: 'Dasselbe Bild. Ein Tipp setzt einen Pin, der sich bis zum Bestätigen noch versetzen lässt.',
-    results: 'Der richtige Bereich erscheint im Bild, dazu ein Punkt für jeden Spieler: grün für richtig, rot für falsch.',
-    points: 'Ein Pin innerhalb des Bereichs gibt Punkte. Wie nah er an der Mitte liegt, spielt keine Rolle.',
-    setup: ['Ein Bild', 'Der richtige Bereich: ins Bild klicken und dann die Größe einstellen'],
-    tip: 'Mach den Bereich etwas größer als das Ziel. Mit dem Finger trifft man auf kleinen Bildschirmen nicht genau.',
-  },
-  order: {
-    short: 'Die Spieler bringen gemischte Begriffe in die richtige Reihenfolge.',
-    screen: 'Die Frage mit dem Countdown und alle Begriffe, gemischt.',
-    phone: 'Die gemischten Begriffe als Liste. Die Spieler tippen sie nacheinander an, und jeder bekommt seine Nummer. Ein zweiter Tipp nimmt sie zurück.',
-    results: 'Die richtige Reihenfolge mit Nummern und wie viele Spieler sie hatten.',
-    points: 'Die ganze Reihenfolge muss stimmen. Für eine teilweise richtige gibt es keine Punkte.',
-    setup: ['2 bis 6 Begriffe, in der richtigen Reihenfolge eingegeben'],
-    tip: 'Schreib in die Frage, womit es losgeht, zum Beispiel „vom kleinsten zum größten“.',
-  },
-  estimate: {
-    short: 'Die Spieler schätzen eine Zahl, und auch knapp daneben gibt Punkte.',
-    screen: 'Die Frage mit dem Countdown und die Aufforderung zum Schätzen, mit der Einheit.',
-    phone: 'Ein Zahlenfeld mit der Einheit daneben.',
-    results: 'Die richtige Zahl und die drei besten Schätzungen mit den Namen der Spieler.',
-    points: 'Jede Schätzung innerhalb deiner Spanne gibt Punkte. Ein genauer Treffer bringt die volle Punktzahl, am Rand der Spanne sind es noch 10 %.',
-    setup: ['Die richtige Zahl', 'Die Spanne, in der es noch Punkte gibt', 'Eine Einheit, wenn du möchtest'],
-    tip: 'Anders als beim Schieberegler verrät hier nichts den Bereich. Wähle eine großzügige Spanne bei Zahlen, die niemand genau kennt.',
-  },
-  match: {
-    short: 'Die Spieler verbinden, was zusammengehört.',
-    screen: 'Die Frage mit dem Countdown und zwei Spalten. Die rechte Spalte ist gemischt.',
-    phone: 'Beide Spalten. Die Spieler tippen links einen Begriff an und dann rechts den Partner. Jedes Paar bekommt eine eigene Farbe.',
-    results: 'Alle richtigen Paare nebeneinander und wie viele Spieler alles richtig hatten.',
-    points: 'Alle Paare müssen stimmen. Für einzelne richtige Paare gibt es keine Punkte.',
-    setup: ['2 bis 6 Paare'],
-    tip: 'Zu jedem Begriff darf nur ein Partner passen. Gib mindestens 30 Sekunden Zeit.',
-  },
-  groups: {
-    short: 'Die Spieler sortieren Begriffe in zwei oder drei Gruppen.',
-    screen: 'Die Frage mit dem Countdown, die Gruppennamen in Farbe und alle Begriffe, gemischt.',
-    phone: 'Jeder Begriff mit einer Taste pro Gruppe. Absenden geht erst, wenn alle Begriffe zugeordnet sind.',
-    results: 'Ein Kasten pro Gruppe mit den passenden Begriffen und wie viele Spieler alles richtig hatten.',
-    points: 'Alle Begriffe müssen in der richtigen Gruppe sein. Für einzelne richtige gibt es keine Punkte.',
-    setup: ['2 oder 3 Gruppennamen', '2 bis 8 Begriffe, jeweils mit der richtigen Gruppe'],
-    tip: 'Halte die Namen kurz, damit die Tasten aufs Handy passen.',
-  },
-  oddone: {
-    short: 'Mehrere Dinge gehören zusammen, eines nicht. Das gilt es zu finden.',
-    screen: 'Die Frage mit dem Countdown und die Antworten als farbige Kacheln, immer gemischt.',
-    phone: 'Dieselben farbigen Kacheln. Ein Tipp schickt die Antwort ab.',
-    results: 'Balken zeigen, wie oft jede Kachel gewählt wurde. Die unpassende bekommt den Haken.',
-    points: 'Die unpassende Kachel gibt Punkte.',
-    setup: ['3 bis 6 Antworten', 'Die unpassende, markiert mit 🙃'],
-    tip: 'Prüfe, ob nicht aus einem anderen Grund auch eine zweite Antwort herausfällt. Frag danach in die Runde, warum sie nicht passt.',
-  },
-  audio: {
-    short: 'Die Spieler hören ein Geräusch oder Musik und wählen die Antwort.',
-    screen: 'Die Frage mit dem Countdown, ein Lautsprecher und die Antworten als farbige Kacheln. Der Clip startet von selbst, ein Klick auf den Lautsprecher spielt ihn noch einmal.',
-    phone: 'Die farbigen Kacheln. Im Live-Spiel kommt der Ton nur vom großen Bildschirm.',
-    results: 'Balken zeigen, wie oft jede Antwort gewählt wurde. Die richtige bekommt einen Haken.',
-    points: 'Wie bei der Quizfrage: Bei mehreren richtigen Antworten muss jede ausgewählte Kachel richtig sein.',
-    setup: ['Eine Audiodatei oder ein Link dazu, mit Start und Ende, falls du nur einen Teil brauchst', '2 bis 6 Antworten, die richtigen markiert'],
-    tip: 'Teste vorher die Lautstärke im Raum. Die Fragemusik bleibt bei Hörrätseln aus.',
-  },
-  buzzer: {
-    short: 'Wer zuerst buzzert, sagt die Antwort laut, und du entscheidest, ob sie stimmt.',
-    screen: 'Die Frage mit dem Countdown. Sobald jemand buzzert, hält die Uhr an und der Name erscheint, für dich mit den Tasten „Richtig“ und „Falsch“.',
-    phone: 'Ein großer roter Buzzer. Wer ihn zuerst drückt, soll die Antwort sagen. Die anderen sehen, wer schneller war.',
-    results: 'Der Name des Spielers, der es wusste, und die richtige Antwort aus deiner Lösung.',
-    points: 'Nur wer richtig antwortet, bekommt Punkte. Dabei zählt die Zeit bis zum Buzzern. Nach einer falschen Antwort ist dieser Spieler raus, die Uhr läuft weiter und die anderen können buzzern.',
-    setup: ['Eine Lösung, wenn du möchtest. Im Spiel siehst nur du sie, solange du „Gedrückt halten für die Lösung“ gedrückt hältst'],
-    tip: 'Lies die Frage laut vor. Dieser Typ braucht dich vor Ort und fehlt deshalb in Challenges zum Selberspielen.',
-  },
-  poll: {
-    short: 'Eine Abstimmung mit bis zu sechs Möglichkeiten, ohne richtig oder falsch.',
-    screen: 'Die Frage mit dem Countdown und eine farbige Kachel pro Möglichkeit.',
-    phone: 'Dieselben farbigen Kacheln. Ein Tipp gibt die Stimme ab.',
-    results: 'Balken zeigen die Stimmen für jede Möglichkeit.',
-    setup: ['2 bis 6 Möglichkeiten'],
-    tip: 'Eine Umfrage zum Thema ist ein guter Einstieg, denn niemand kann falsch liegen.',
-  },
-  scale: {
-    short: 'Die Spieler bewerten etwas in bis zu zehn Stufen.',
-    screen: 'Die Frage mit dem Countdown und den beiden Enden der Skala.',
-    phone: 'Eine Taste pro Stufe, darunter deine Beschriftungen. Die Spieler wählen eine Zahl und drücken auf „Absenden“.',
-    results: 'Ein Balken pro Stufe und der Durchschnitt.',
-    setup: ['2 bis 10 Stufen', 'Eine Beschriftung für jedes Ende, zum Beispiel „Gar nicht“ und „Völlig“'],
-    tip: 'Eine ungerade Zahl von Stufen hat eine neutrale Mitte. Bei einer geraden müssen sich alle für eine Seite entscheiden.',
-  },
-  nps: {
-    short: '„Wie wahrscheinlich empfiehlst du uns weiter?“ von 0 bis 10, der Net Promoter Score wird für dich berechnet.',
-    screen: 'Die Frage mit dem Countdown und die Skala von 0 bis 10.',
-    phone: 'Elf Tasten von Rot bis Grün. Die Spieler wählen eine Zahl und drücken auf „Absenden“.',
-    results: 'Ein Balken pro Zahl, der Score und die Anzahl der Promotoren (9 und 10), Passiven (7 und 8) und Kritiker (0 bis 6).',
-    setup: ['Nur die Frage. Die Skala ist fest'],
-    tip: 'Der Score ist der Anteil der Promotoren minus der Anteil der Kritiker in Prozent, also ein Wert von −100 bis 100.',
-  },
-  droppin: {
-    short: 'Die Spieler setzen einen Pin in ein Bild und zeigen so ihre Meinung.',
-    screen: 'Die Frage mit dem Countdown und dein Bild.',
-    phone: 'Dasselbe Bild. Ein Tipp setzt einen Pin, der sich bis zum Bestätigen noch versetzen lässt.',
-    results: 'Das Bild mit einem Punkt für jeden Spieler.',
-    setup: ['Ein Bild, zum Beispiel eine Karte, ein Grundriss oder ein Entwurf'],
-    tip: 'Probier „Woher kommst du?“ auf einer Karte oder „Was fällt dir zuerst auf?“ bei einem Entwurf.',
-  },
-  wordcloud: {
-    short: 'Alle schicken ein Wort, und daraus entsteht eine Wolke.',
-    screen: 'Die Frage mit dem Countdown. Die Wörter bleiben verborgen, bis die Zeit um ist.',
-    phone: 'Ein Textfeld für bis zu 40 Zeichen.',
-    results: 'Alle Antworten als Wolke. Je mehr Spieler dasselbe Wort geschickt haben, desto größer ist es.',
-    setup: ['Nur die Frage'],
-    tip: 'Frag nach einem einzigen Wort. Gleiche Wörter zählen dann zusammen, auch bei unterschiedlicher Großschreibung.',
-  },
-  openended: {
-    short: 'Die Spieler antworten in eigenen Worten.',
-    screen: 'Die Frage mit dem Countdown. Die Antworten bleiben verborgen, bis die Zeit um ist.',
-    phone: 'Ein größeres Textfeld für bis zu 250 Zeichen.',
-    results: 'Jede Antwort auf einem eigenen Zettel, ohne Namen.',
-    setup: ['Nur die Frage'],
-    tip: 'Gib mindestens 60 Sekunden Zeit. Im Bericht siehst du später, wer was geschrieben hat.',
-  },
-  brainstorm: {
-    short: 'Die Spieler sammeln Ideen und stimmen dann über die besten ab.',
-    screen: 'Die Frage mit dem Countdown. Danach erscheinen alle Ideen auf Zetteln und du startest die Abstimmung, die 30 Sekunden dauert.',
-    phone: 'Bis zu drei Felder für Ideen. In der Abstimmung wählen die Spieler bis zu drei Favoriten aus den Ideen der anderen.',
-    results: 'Alle Ideen nach Stimmen sortiert, mit einem Pokal für die beste.',
-    setup: ['1 bis 3 Ideen pro Spieler'],
-    tip: 'Sprecht über die Ideen, bevor du die Abstimmung startest. In Challenges zum Selberspielen werden Ideen nur gesammelt.',
-  },
-  slide: {
-    short: 'Eine Seite für Infos zwischen den Fragen, ohne Antwort.',
-    screen: 'Deine Überschrift und dein Text mit Bild oder Video. Es gibt keinen Countdown: Die Folie bleibt, bis du weitergehst.',
-    phone: 'Die Bitte, auf den großen Bildschirm zu schauen, und die Überschrift der Folie.',
-    results: 'Folien haben kein Ergebnis. Die nächste Frage folgt direkt.',
-    setup: ['Eine Überschrift', 'Text, ein Bild oder ein Video, wenn du möchtest'],
-    tip: 'Nutze Folien zur Begrüßung, für ein neues Kapitel oder für die Geschichte hinter einer Antwort.',
-  },
-};
+/** Texts of the example questions. The positions of the right answers are fixed in samples.ts. */
+export interface SampleTexts {
+  /** The second choice is right. */
+  quiz: { text: string; choices: Four };
+  /** Has to be a true statement. */
+  truefalse: string;
+  typeanswer: { text: string; accepted: string[]; wrong: [string, string] };
+  slider: string;
+  pin: string;
+  /** Items in the right order. */
+  order: { text: string; items: Four };
+  estimate: string;
+  match: { text: string; pairs: [string, string][] };
+  /** The first two items belong to the first group. */
+  groups: { text: string; groups: [string, string]; items: Four };
+  /** The third choice is the odd one out. */
+  oddone: { text: string; choices: Four };
+  /** The third choice is right: the sound is a doorbell. */
+  audio: { text: string; choices: Four };
+  buzzer: { text: string; answer: string };
+  poll: { text: string; choices: Four };
+  scale: { text: string; min: string; max: string };
+  nps: string;
+  droppin: string;
+  /** Ten words, the most frequent first. */
+  wordcloud: { text: string; words: string[] };
+  openended: { text: string; texts: Six };
+  /** Ideas, the most popular first. */
+  brainstorm: { text: string; ideas: Six };
+  slide: { text: string; body: string };
+}
 
-export const HELP_TEXTS: Record<Lang, Record<QuestionType, TypeHelp>> = { en, de };
+export interface HelpTexts {
+  /** How a question runs: title and text. */
+  steps: [string, string][];
+  /** Good to know for all types: title and text. */
+  rules: [string, string][];
+  types: Record<QuestionType, TypeHelp>;
+  samples: SampleTexts;
+}
 
-/** "How a question runs": the steps every question goes through, and rules that apply to all types. */
-export const HELP_BASICS: Record<Lang, { steps: [string, string][]; rules: [string, string][] }> = {
-  en: {
-    steps: [
-      ['Get ready', 'The question appears on the big screen for 4 seconds. Nobody can answer yet.'],
-      ['Answer', 'The countdown runs and players answer on their devices. It ends when everyone has answered, when the time is up, or when you skip.'],
-      ['Results', 'The big screen shows the result. On their devices, players see whether they were right and how many points they got.'],
-      ['Scoreboard', 'After questions with points you see the current ranking. Opinion questions go straight to the next question.'],
-    ],
-    rules: [
-      ['Points', 'A right answer earns 1000 points when it comes at once, dropping to 500 at the end of the time. You can set each question to double points or none.'],
-      ['Streak bonus', 'From the second right answer in a row, players get 100 extra points, then 200, up to 500. You can turn this off when you start the game.'],
-      ['Text on devices', 'Players see the question and the answers on their devices too. If you turn this off when you start the game, answer tiles show only colours and shapes, so everyone has to look at the big screen.'],
-      ['Pictures and video', 'You can add a picture or a video to almost every question. It appears on the big screen. Pictures can start blurred and get clearer while the time runs.'],
-      ['Self-paced challenges', 'There is no big screen: players see the question, pictures and sounds on their own device, and learn straight after answering whether they were right.'],
-    ],
-  },
-  de: {
-    steps: [
-      ['Bereit machen', 'Die Frage steht 4 Sekunden lang auf dem großen Bildschirm. Antworten geht noch nicht.'],
-      ['Antworten', 'Der Countdown läuft und die Spieler antworten auf ihren Geräten. Schluss ist, wenn alle geantwortet haben, die Zeit um ist oder du überspringst.'],
-      ['Ergebnis', 'Der große Bildschirm zeigt das Ergebnis. Auf ihren Geräten sehen die Spieler, ob sie richtig lagen und wie viele Punkte es gab.'],
-      ['Rangliste', 'Nach Fragen mit Punkten siehst du den aktuellen Stand. Nach Meinungsfragen kommt direkt die nächste Frage.'],
-    ],
-    rules: [
-      ['Punkte', 'Eine richtige Antwort bringt sofort 1000 Punkte, bis zum Ende der Zeit sinkt der Wert auf 500. Pro Frage kannst du doppelte oder keine Punkte einstellen.'],
-      ['Serienbonus', 'Ab der zweiten richtigen Antwort in Folge gibt es 100 Punkte extra, dann 200, bis höchstens 500. Beim Spielstart kannst du das ausschalten.'],
-      ['Text auf den Geräten', 'Die Spieler sehen Frage und Antworten auch auf ihren Geräten. Schaltest du das beim Spielstart aus, zeigen die Antwortkacheln nur Farben und Formen, und alle müssen auf den großen Bildschirm schauen.'],
-      ['Bilder und Videos', 'Zu fast jeder Frage kannst du ein Bild oder Video hinzufügen. Es erscheint auf dem großen Bildschirm. Bilder können unscharf starten und mit der Zeit klarer werden.'],
-      ['Challenges zum Selberspielen', 'Hier gibt es keinen großen Bildschirm: Die Spieler sehen Frage, Bilder und Töne auf dem eigenen Gerät und erfahren direkt nach der Antwort, ob sie richtig war.'],
-    ],
-  },
+/** Loaded only when someone opens the help. */
+export const HELP: Record<Lang, () => Promise<{ default: HelpTexts }>> = {
+  en: () => import('../locales/help/en'),
+  de: () => import('../locales/help/de'),
+  es: () => import('../locales/help/es'),
+  fr: () => import('../locales/help/fr'),
+  it: () => import('../locales/help/it'),
+  pt: () => import('../locales/help/pt'),
+  nl: () => import('../locales/help/nl'),
+  pl: () => import('../locales/help/pl'),
+  tr: () => import('../locales/help/tr'),
 };

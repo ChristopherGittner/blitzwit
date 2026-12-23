@@ -58,4 +58,4 @@ Phase 4 – Fun & customisation
 - Rich reports: difficult questions, per-player drill-down, XLSX export, charts
 - Report sharing link (read-only)
 - Prometheus metrics, structured logs, multi-instance support (Redis adapter)
-- More languages via community translations (the i18n files are plain key/value)
+- Even more languages via community translations (see "Adding a language" in the README)

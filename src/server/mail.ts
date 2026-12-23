@@ -1,81 +1,16 @@
 import nodemailer from 'nodemailer';
+import { isLang } from '../shared/langs.js';
 import type { SmtpSettings } from '../shared/types.js';
+import { MAIL_TEXTS, type MailKind } from './mailTexts.js';
 
-export type MailKind = 'verify' | 'reset' | 'test' | 'changeEmail' | 'approval';
-type Lang = 'en' | 'de';
+export type { MailKind };
 
-const TEXT: Record<Lang, Record<MailKind, { subject: string; intro: string; button: string; outro: string }>> = {
-  en: {
-    verify: {
-      subject: 'Confirm your Blitzwit account',
-      intro: 'Hi {name}! Tap the button to confirm your email address and start hosting quizzes.',
-      button: 'Confirm email',
-      outro: 'The link works for 24 hours. If you did not sign up, just ignore this email.',
-    },
-    changeEmail: {
-      subject: 'Confirm your new email address',
-      intro: 'Hi {name}! Tap the button to confirm this address for your Blitzwit account.',
-      button: 'Confirm email',
-      outro: 'The link works for 24 hours. If you did not ask for this, just ignore this email.',
-    },
-    reset: {
-      subject: 'Reset your Blitzwit password',
-      intro: 'Hi {name}! Someone (hopefully you) asked to reset your password.',
-      button: 'Choose a new password',
-      outro: 'The link works for 1 hour. If you did not ask for this, your password stays the same.',
-    },
-    approval: {
-      subject: 'New Blitzwit account waiting for approval',
-      intro: '{name} signed up and is waiting for your approval.',
-      button: 'Review users',
-      outro: 'You get this email because new accounts need an admin to approve them.',
-    },
-    test: {
-      subject: 'Blitzwit test email',
-      intro: 'It works! Your Blitzwit server can send emails.',
-      button: 'Open Blitzwit',
-      outro: '',
-    },
-  },
-  de: {
-    verify: {
-      subject: 'Bestätige dein Blitzwit-Konto',
-      intro: 'Hallo {name}! Tippe auf den Button, um deine E-Mail-Adresse zu bestätigen und Quizze zu hosten.',
-      button: 'E-Mail bestätigen',
-      outro: 'Der Link gilt 24 Stunden. Wenn du dich nicht angemeldet hast, ignoriere diese E-Mail einfach.',
-    },
-    changeEmail: {
-      subject: 'Bestätige deine neue E-Mail-Adresse',
-      intro: 'Hallo {name}! Tippe auf den Button, um diese Adresse für dein Blitzwit-Konto zu bestätigen.',
-      button: 'E-Mail bestätigen',
-      outro: 'Der Link gilt 24 Stunden. Wenn du das nicht angefordert hast, ignoriere diese E-Mail einfach.',
-    },
-    reset: {
-      subject: 'Setze dein Blitzwit-Passwort zurück',
-      intro: 'Hallo {name}! Jemand (hoffentlich du) möchte dein Passwort zurücksetzen.',
-      button: 'Neues Passwort wählen',
-      outro: 'Der Link gilt 1 Stunde. Wenn du das nicht angefordert hast, bleibt dein Passwort unverändert.',
-    },
-    approval: {
-      subject: 'Neues Blitzwit-Konto wartet auf Freigabe',
-      intro: '{name} hat sich registriert und wartet auf deine Freigabe.',
-      button: 'Benutzer ansehen',
-      outro: 'Du bekommst diese E-Mail, weil neue Konten von einem Admin freigegeben werden müssen.',
-    },
-    test: {
-      subject: 'Blitzwit-Test-E-Mail',
-      intro: 'Es klappt! Dein Blitzwit-Server kann E-Mails verschicken.',
-      button: 'Blitzwit öffnen',
-      outro: '',
-    },
-  },
-};
+
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function renderMail(kind: MailKind, lang: unknown, link: string, name: string) {
-  const l: Lang = lang === 'de' ? 'de' : 'en';
-  const t = TEXT[l][kind];
+  const t = MAIL_TEXTS[isLang(lang) ? lang : 'en'][kind];
   const intro = t.intro.replace('{name}', name);
   const text = `${intro}\n\n${t.button}: ${link}\n\n${t.outro}`.trim();
   const html = `<!doctype html><html><body style="margin:0;background:#f4f1ff;font-family:Helvetica,Arial,sans-serif;color:#1f1b3a">

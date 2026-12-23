@@ -11,7 +11,8 @@ import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { publicBaseUrl } from "./api";
 import { audio } from "./audio";
-import { LANGS, useI18n } from "./i18n";
+import { LANGS, LANGUAGES, type Lang } from "../shared/langs";
+import { browserLang, useI18n } from "./i18n";
 
 /** Original Blitzwit mark: a lightning bolt bursting out of a speech bubble. */
 export function Logo({
@@ -101,20 +102,103 @@ export function Shape({ index, size = 40 }: { index: number; size?: number }) {
   );
 }
 
+const FLAGS = import.meta.glob<string>("./flags/*.svg", {
+  eager: true,
+  import: "default",
+  query: "?url",
+});
+
+/** Pictures instead of flag emoji, because Windows shows those as letters. */
+function Flag({ lang }: { lang: Lang }) {
+  return <img className="flag" src={FLAGS[`./flags/${lang}.svg`]} alt="" />;
+}
+
 export function LangSwitch() {
-  const { lang, setLang } = useI18n();
+  const { t, lang } = useI18n();
+  const [open, setOpen] = useState(false);
+  const label = `${t("common.language")}: ${LANGUAGES[lang].name}`;
   return (
-    <div className="lang-switch" role="group">
-      {LANGS.map((l) => (
+    <>
+      <button
+        className="lang-switch"
+        aria-haspopup="dialog"
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen(true)}
+      >
+        <Flag lang={lang} />
+        {lang.toUpperCase()}
+      </button>
+      {open &&
+        createPortal(<LangDialog onClose={() => setOpen(false)} />, document.body)}
+    </>
+  );
+}
+
+function LangDialog({ onClose }: { onClose: () => void }) {
+  const { t, choice, setLang } = useI18n();
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement;
+    ref.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
+    // Captured, so that the keys don't also control the game behind the dialog.
+    const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.key === "Escape") close.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      if (before instanceof HTMLElement) before.focus();
+    };
+  }, []);
+  const pick = (l: Lang | null) => {
+    setLang(l);
+    onClose();
+  };
+  const auto = browserLang();
+  return (
+    <Modal onClose={onClose}>
+      <div
+        ref={ref}
+        className="stack left lang-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("lang.choose")}
+      >
+        <h2>{t("lang.choose")}</h2>
         <button
-          key={l}
-          className={l === lang ? "active" : ""}
-          onClick={() => setLang(l)}
+          className="lang-option"
+          aria-pressed={choice === null}
+          onClick={() => pick(null)}
         >
-          {l.toUpperCase()}
+          <Flag lang={auto} />
+          <span>
+            {t("lang.auto")}
+            <small lang={auto}>{LANGUAGES[auto].name}</small>
+          </span>
         </button>
-      ))}
-    </div>
+        <div className="lang-grid">
+          {LANGS.map((l) => (
+            <button
+              key={l}
+              lang={l}
+              className="lang-option"
+              aria-pressed={choice === l}
+              onClick={() => pick(l)}
+            >
+              <Flag lang={l} />
+              {LANGUAGES[l].name}
+            </button>
+          ))}
+        </div>
+        <button className="btn" onClick={onClose}>
+          {t("common.close")}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
