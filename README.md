@@ -105,6 +105,8 @@ Do this right after the install, because the first visitor can claim it. Or set 
 | `ADMIN_USER`     | `admin` | Username for the admin created on startup (only while no user exists). |
 | `ADMIN_PASSWORD` | (empty) | Password for that admin. Empty = create the admin in the browser instead. |
 | `LISTEN`         | `3000`  | Compose only: port, or address and port, on the server, e.g. `127.0.0.1:3000`. |
+| `PUID`, `PGID`   | `1000`  | Compose only: numeric user and group that run the container and own the data. |
+| `DATA_PATH`      | (volume) | Compose only: folder on the server for the data, e.g. `./data`, instead of the Docker volume. |
 | `PORT`           | `3000`  | HTTP port of the app. Fixed when you use Compose. |
 | `DATA_DIR`       | `/data` | Holds the SQLite database `blitzwit.db` and the `uploads/` folder. Fixed when you use Compose. |
 | `PUBLIC_URL`     | (admin setting) | The address people use, e.g. `https://quiz.example.com`. Used for links in emails, SSO and passkeys. Overrides the "Public address" admin setting. |
@@ -130,8 +132,16 @@ docker run --rm --volumes-from blitzwit -v "$PWD":/backup alpine \
 docker compose start
 ```
 
-If you bind-mount a host folder instead of a named volume, make it writable for the
-container user (uid 1000): `sudo chown 1000:1000 ./data`.
+### User and group
+
+Blitzwit runs as user and group 1000. To change that, set `PUID` and `PGID` in `.env` to numeric
+ids (`id` shows your own) and run `docker compose up -d`. A short-lived `init` container then
+gives the data to that user, for new and existing installs, so `docker compose ps -a` shows it as
+exited. Set `DATA_PATH` to keep the data in a folder on the server. Use a folder only for
+Blitzwit, because everything in it changes owner. Existing data is not moved there.
+
+Without Compose, pass `--user 1500:1500` to `docker run` and mount a folder that this user can
+write to.
 
 ### Users and roles
 

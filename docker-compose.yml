@@ -2,11 +2,26 @@
 # Settings go into .env (copy .env.example). For anything else, such as extra networks or
 # labels, create a docker-compose.override.yml. Git ignores both files.
 services:
+  # Runs briefly before Blitzwit starts and gives the data to the user set in .env. It creates a
+  # folder too, because Docker resets the owner of a volume that is still empty.
+  init:
+    image: alpine:3
+    user: root
+    network_mode: none
+    restart: "no"
+    command: sh -c 'mkdir -p /data/uploads && chown -Rh ${PUID:-1000}:${PGID:-1000} /data'
+    volumes:
+      - ${DATA_PATH:-blitzwit-data}:/data
+
   blitzwit:
     image: blitzwit:latest
     build: .
     container_name: blitzwit
     restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    depends_on:
+      init:
+        condition: service_completed_successfully
     ports:
       - "${LISTEN:-3000}:3000"
     env_file:
@@ -17,7 +32,7 @@ services:
       PORT: "3000"
       DATA_DIR: /data
     volumes:
-      - blitzwit-data:/data
+      - ${DATA_PATH:-blitzwit-data}:/data
 
 volumes:
   blitzwit-data:
