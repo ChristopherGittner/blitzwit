@@ -15,6 +15,7 @@ import { Account } from './pages/Account';
 import { Users } from './pages/Users';
 import { Bank } from './pages/Bank';
 import { LegalFooter, LegalView } from './pages/Legal';
+import { LeaveReminder } from './pages/Local';
 
 export function useRoute(): string[] {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -124,6 +125,8 @@ export function App() {
     <I18nContext.Provider value={ctx}>
       <Backdrop />
       {page}
+      {/* Never for players or on the TV screen. */}
+      {!['tv', 'play', 'c'].includes(first ?? '') && <LeaveReminder />}
       {/* Game screens show the links themselves, only where there's room (join, lobby, podium). */}
       {!['edit', 'live', 'tv', 'play', 'c'].includes(first ?? '') && <LegalFooter />}
     </I18nContext.Provider>

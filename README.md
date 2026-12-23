@@ -265,6 +265,9 @@ then opens the visitor's own quizzes directly, without a login. People with an a
   `question-bank.zip`. Changes made in the folder are picked up when the library opens. If a file
   was changed elsewhere and in the browser, both versions are kept. Folder access needs HTTPS (or
   `localhost`).
+- **Reminder**: closing the site while a quiz is only in browser storage makes the browser ask first.
+  Whoever stays gets a list of those quizzes and can export them all, as one zip that can be
+  imported again. Phones often close tabs without asking.
 - **During a game** the server keeps a copy in `DATA_DIR/live`. It is deleted when the game closes
   and on every restart. The report goes to the presenter's browser and is not stored on the server.
 - **Self-paced challenges** stay in the database and `DATA_DIR/live-challenges` until 7 days after

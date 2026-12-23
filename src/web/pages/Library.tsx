@@ -9,7 +9,8 @@ import { useI18n } from '../i18n';
 const COFFEE_URL = 'https://buymeacoffee.com/christophergittner';
 import { go } from '../App';
 import { UserMenu, useUser } from './Login';
-import { collectChallenges, mediaSrc, sendCopy, syncFolder } from '../local';
+import { collectChallenges, mediaSrc, onUnsavedChange, sendCopy, syncFolder } from '../local';
+import { splitBundle } from '../quizfile';
 import { LocalStoragePanel } from './Local';
 
 export function Library() {
@@ -51,6 +52,8 @@ export function Library() {
       await collectChallenges().catch(() => undefined);
     })();
   }, []);
+  // The reminder dialog can export quizzes while the library is open.
+  useEffect(() => (user.local ? onUnsavedChange(() => void load()) : undefined), []);
 
   const create = async () => {
     const q = await api.createQuiz({ title: t('lib.new'), questions: [] });
@@ -80,11 +83,14 @@ export function Library() {
 
   const importQuiz = async (file: File) => {
     setError('');
-    try {
-      await api.importQuiz(file);
-    } catch (e) {
+    const failed = (e: unknown) => {
       const key = (e as Error).message;
       setError(/^(error|local)\./.test(key) ? key : 'lib.importFailed');
+    };
+    try {
+      for (const quiz of await splitBundle(file)) await api.importQuiz(quiz).catch(failed);
+    } catch (e) {
+      failed(e);
     }
     await load();
   };

@@ -10,11 +10,14 @@ import { localMediaNames, LOCAL_PREFIX, mapMedia, MAX_MEDIA_BYTES, mimeOf, sniff
 import { randomId, sanitizeQuestion, sanitizeQuiz } from '../shared/quiz';
 import type { BankItem, ChallengeSummary, Question, Quiz, QuizSummary, Report, ReportSummary, Soundtrack, User } from '../shared/types';
 import { ApiError, req, session, type EditableQuiz } from './http';
-import { packBank, packQuiz, quizFileName, unpackBank, unpackQuiz, type Unpacked } from './quizfile';
+import { BUNDLE_NAME, packBank, packBundle, packQuiz, quizFileName, unpackBank, unpackQuiz, type Unpacked } from './quizfile';
 
 const MODE_KEY = 'bw.mode';
 export const isLocal = () => localStorage.getItem(MODE_KEY) === 'local' && !session.get();
-export const enterLocal = () => localStorage.setItem(MODE_KEY, 'local');
+export const enterLocal = () => {
+  localStorage.setItem(MODE_KEY, 'local');
+  void checkUnsaved();
+};
 export const leaveLocal = () => localStorage.removeItem(MODE_KEY);
 
 export const LOCAL_USER: User = {
@@ -79,7 +82,10 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: IDBObj
   const tx = (await db()).transaction(store, mode);
   return new Promise<T>((resolve, reject) => {
     const r = fn(tx.objectStore(store));
-    tx.oncomplete = () => resolve(r.result as T);
+    tx.oncomplete = () => {
+      if (store === 'quizzes' && mode === 'readwrite') void checkUnsaved();
+      resolve(r.result as T);
+    };
     tx.onabort = tx.onerror = () => reject(new Error(tx.error?.name === 'QuotaExceededError' ? 'local.full' : 'local.noStorage'));
   });
 }
@@ -87,6 +93,32 @@ const get = <S extends StoreName>(s: S, key: string) => run<Stores[S] | undefine
 const all = <S extends StoreName>(s: S) => run<Stores[S][]>(s, 'readonly', (o) => o.getAll());
 const put = <S extends StoreName>(s: S, v: Stores[S]) => run<void>(s, 'readwrite', (o) => o.put(v));
 const del = (s: StoreName, key: string) => run<void>(s, 'readwrite', (o) => o.delete(key));
+
+// ---------- what isn't in a file yet ----------
+
+export interface UnsavedQuiz {
+  id: string;
+  title: string;
+}
+/** An empty quiz is nothing to lose, so it never counts as missing a backup. */
+const isBackedUp = (r: QuizRec) => r.savedVersion === r.quiz.updatedAt || !r.quiz.questions.length;
+
+/** Kept in memory because the browser doesn't wait for storage when a tab closes. */
+let unsaved: UnsavedQuiz[] = [];
+let unsavedCheck = 0;
+const unsavedListeners = new Set<() => void>();
+export const unsavedQuizzes = () => unsaved;
+export function onUnsavedChange(fn: () => void): () => void {
+  unsavedListeners.add(fn);
+  return () => void unsavedListeners.delete(fn);
+}
+export async function checkUnsaved(): Promise<void> {
+  const check = ++unsavedCheck;
+  const recs = await all('quizzes').catch(() => []);
+  if (check !== unsavedCheck) return;
+  unsaved = recs.filter((r) => !isBackedUp(r)).map((r) => ({ id: r.id, title: r.quiz.title }));
+  unsavedListeners.forEach((fn) => fn());
+}
 
 /** One folder or quiz write at a time, so autosave, sync and delete can't overlap. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -503,6 +535,25 @@ export function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }
 
+const markExported = (quiz: Quiz) =>
+  locked(async () => {
+    const rec = await get('quizzes', quiz.id);
+    if (rec) await put('quizzes', { ...rec, savedVersion: quiz.updatedAt });
+  });
+
+/** Downloads every quiz that isn't in a file yet. Several quizzes come as one zip, which can be imported again. */
+export async function exportUnsaved(): Promise<void> {
+  const recs = (await all('quizzes')).filter((r) => !isBackedUp(r));
+  if (recs.length < 2) {
+    if (recs[0]) await localApi.exportQuiz(recs[0].id);
+    return;
+  }
+  const files: { name: string; data: Blob }[] = [];
+  for (const { quiz } of recs) files.push({ name: quizFileName(quiz.title), data: await packQuiz(quiz, await blobsOf(localMediaNames(quiz))) });
+  download(await packBundle(files), BUNDLE_NAME);
+  for (const { quiz } of recs) await markExported(quiz);
+}
+
 export const localApi = {
   me: async () => LOCAL_USER,
   logout: async () => leaveLocal(),
@@ -511,7 +562,8 @@ export const localApi = {
     await loadMedia(recs.flatMap((r) => (r.quiz.cover?.startsWith(LOCAL_PREFIX) ? [r.quiz.cover.slice(LOCAL_PREFIX.length)] : [])));
     void cleanMedia().catch(() => undefined);
     return recs
-      .map(({ quiz: q, savedVersion }) => ({
+      .map((r) => ({ q: r.quiz, backedUp: isBackedUp(r) }))
+      .map(({ q, backedUp }) => ({
         id: q.id,
         title: q.title,
         description: q.description,
@@ -522,7 +574,7 @@ export const localApi = {
         ownerName: '',
         mine: true,
         shared: false,
-        backedUp: savedVersion === q.updatedAt,
+        backedUp,
       }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   },
@@ -556,10 +608,7 @@ export const localApi = {
   exportQuiz: async (id: string) => {
     const { quiz } = await quizRec(id);
     download(await packQuiz(quiz, await blobsOf(localMediaNames(quiz))), quizFileName(quiz.title));
-    await locked(async () => {
-      const rec = await get('quizzes', id);
-      if (rec) await put('quizzes', { ...rec, savedVersion: quiz.updatedAt });
-    });
+    await markExported(quiz);
   },
   upload: async (file: File) => {
     const ext = sniffImage(await head(file));

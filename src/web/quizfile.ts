@@ -87,6 +87,39 @@ export async function unpackQuiz(file: Blob): Promise<Unpacked> {
   return { quiz, media };
 }
 
+/** Several quizzes in one download: a zip with one `.blitzwit` file each. */
+export const BUNDLE_NAME = 'blitzwit-quizzes.zip';
+
+export async function packBundle(quizzes: { name: string; data: Blob }[]): Promise<Blob> {
+  const files: Zippable = {};
+  const taken = new Set<string>();
+  for (const { name, data } of quizzes) {
+    const stem = name.replace(/\.blitzwit$/, '');
+    let free = name;
+    for (let i = 2; taken.has(free.toLowerCase()); i++) free = `${stem} (${i}).blitzwit`;
+    taken.add(free.toLowerCase());
+    files[free] = [await bytes(data), { level: 0 }];
+  }
+  return new Blob([zipSync(files) as Uint8Array<ArrayBuffer>], { type: 'application/zip' });
+}
+
+/** The quiz files in a bundle, or the file itself when it is a single quiz. */
+export async function splitBundle(file: File): Promise<File[]> {
+  const data = await bytes(file);
+  if (data[0] !== 0x50 || data[1] !== 0x4b) return [file];
+  let total = 0;
+  const entries = unzipSync(data, {
+    filter: (f) => {
+      if (!/^[^/]+\.blitzwit$/.test(f.name)) return false;
+      total += f.originalSize;
+      if (total > MAX_TOTAL) throw new Error('error.tooLarge');
+      return true;
+    },
+  });
+  const quizzes = Object.entries(entries).map(([name, content]) => new File([content as Uint8Array<ArrayBuffer>], name));
+  return quizzes.length ? quizzes : [file];
+}
+
 export const packBank = (items: BankItem[], media: Map<string, Blob>) =>
   pack('bank.json', { format: 'blitzwit-bank', version: 1, items: items.map((i) => ({ ...i, question: mapMedia({ ...sanitizeQuiz({}), questions: [i.question] }, toFile).questions[0] })) }, media);
 
