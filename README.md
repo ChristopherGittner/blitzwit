@@ -256,8 +256,9 @@ browser's local storage. You still have to write the legal texts yourself. This 
 
 ## Hosting without an account
 
-Turn it on under **⚙️ Settings → Hosting without an account**. Visitors then see "Start without an
-account" on the host page.
+Turn it on under **⚙️ Settings → Hosting without an account**. "Create & host quizzes"
+then opens the visitor's own quizzes directly, without a login. People with an account use the
+**Log in** button at the top, or go to `/login`, e.g. `https://quiz.example.com/login`.
 
 - **Where quizzes live**: in the browser's storage. In Chrome and Edge on a computer, presenters can
   pick a folder instead: every quiz is one `.blitzwit` file there, plus `reports/` and

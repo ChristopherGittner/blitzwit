@@ -419,7 +419,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
         res.redirect(url.href);
       } catch (e) {
         console.error('SSO start failed:', (e as Error).message);
-        res.redirect(`/#/host?error=${encodeURIComponent(e instanceof StoreError ? e.message : 'error.ssoFailed')}`);
+        res.redirect(`/#/login?error=${encodeURIComponent(e instanceof StoreError ? e.message : 'error.ssoFailed')}`);
       }
     }),
   );
@@ -428,7 +428,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
     '/sso/callback',
     wrap(async (req, res) => {
       const flow = oidcFlows.take(req.query.state);
-      const fail = (key: string) => res.redirect(`/#/${flow?.linkUserId ? 'account' : 'host'}?error=${encodeURIComponent(key)}`);
+      const fail = (key: string) => res.redirect(`/#/${flow?.linkUserId ? 'account' : 'login'}?error=${encodeURIComponent(key)}`);
       if (!flow) return fail('error.ssoFailed');
       try {
         const p = provider(flow.providerId);

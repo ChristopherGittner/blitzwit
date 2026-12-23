@@ -70,8 +70,14 @@ export function App() {
       page = <Play />;
       break;
     case 'host':
+      page = <RequireUser key="host">{() => <Library />}</RequireUser>;
+      break;
     case 'login':
-      page = <RequireUser key={first}>{() => <Library />}</RequireUser>;
+      page = (
+        <RequireUser key="login" login>
+          {() => <Library />}
+        </RequireUser>
+      );
       break;
     case 'edit':
       page = <RequireUser>{() => <Editor id={second} />}</RequireUser>;

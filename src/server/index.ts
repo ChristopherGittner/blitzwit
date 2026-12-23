@@ -239,6 +239,9 @@ app.get('/api/config', (_req, res) => {
   res.json(cfg);
 });
 
+// An address for the login that is easy to type.
+app.get('/login', (_req, res) => res.redirect('/#/login'));
+
 app.get('/api/health', (_req, res) => res.json({ ok: true, games: games.size }));
 
 // --- auth ---

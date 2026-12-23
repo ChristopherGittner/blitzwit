@@ -27,26 +27,33 @@ export async function logout() {
   }
   leaveLocal();
   session.clear();
-  // Already on #/login: the address doesn't change, so load the page again.
-  if (wasLocal && window.location.hash === '#/login') window.location.reload();
-  else go(wasLocal ? '/login' : '/');
+  go(wasLocal ? '/login' : '/');
 }
 
 const passkeysSupported = () => typeof window !== 'undefined' && !!window.PublicKeyCredential && window.isSecureContext;
 
-export function RequireUser({ children, admin = false }: { children: (user: User) => ReactNode; admin?: boolean }) {
+/** `login` marks the login page itself: it asks for an account even when people can host without one. */
+export function RequireUser({ children, admin = false, login = false }: { children: (user: User) => ReactNode; admin?: boolean; login?: boolean }) {
   const [state, setState] = useState<State>({ kind: 'checking' });
   const { t } = useI18n();
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      if (isLocal() && !admin) return setState({ kind: 'ok', user: LOCAL_USER });
+      if (isLocal() && !admin && !login) return setState({ kind: 'ok', user: LOCAL_USER });
       let cfg: AppConfig | undefined;
       try {
         cfg = await api.config();
         if (cfg.needsSetup) return alive && setState({ kind: 'setup' });
-        if (!session.get()) return alive && setState({ kind: 'login', cfg });
+        if (!session.get()) {
+          if (!alive) return;
+          // An expired session doesn't come here: people with an account get the login back.
+          if (cfg.open && !admin && !login) {
+            enterLocal();
+            return setState({ kind: 'ok', user: LOCAL_USER });
+          }
+          return setState({ kind: 'login', cfg });
+        }
         const user = await api.me();
         if (alive) setState({ kind: 'ok', user });
       } catch (e) {
@@ -70,7 +77,8 @@ export function RequireUser({ children, admin = false }: { children: (user: User
   if (state.kind === 'login') {
     const startLocal = () => {
       enterLocal();
-      setState({ kind: 'ok', user: LOCAL_USER });
+      if (login || admin) go('/host');
+      else setState({ kind: 'ok', user: LOCAL_USER });
     };
     return <AuthScreen cfg={state.cfg} onDone={signedIn} onLocal={startLocal} />;
   }
@@ -285,23 +293,11 @@ function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: 
   const showPasskey = a.passkeys && passkeysSupported();
   return (
     <AuthFrame>
-      {cfg.open && (
-        <div className="stack open-start">
-          <h2>{t('local.startTitle')}</h2>
-          <p className="muted">{t('local.startIntro')}</p>
-          <button className="btn btn-primary btn-big" onClick={onLocal}>
-            🚀 {t('local.start')}
-          </button>
-          <div className="or-line">
-            <span>{t('auth.or')}</span>
-          </div>
-        </div>
-      )}
       <form className="stack" onSubmit={doLogin}>
         <h2>{t('login.title')}</h2>
         <input
           className="big-input"
-          autoFocus={!cfg.open}
+          autoFocus
           autoComplete="username webauthn"
           placeholder={t('auth.usernameOrEmail')}
           value={login}
@@ -355,6 +351,11 @@ function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: 
             {t('auth.register')}
           </button>
         </p>
+      )}
+      {cfg.open && (
+        <button type="button" className="link-btn" onClick={onLocal}>
+          {t('local.start')}
+        </button>
       )}
     </AuthFrame>
   );
@@ -415,7 +416,7 @@ export function AuthLanding({ kind }: { kind: 'verify' | 'reset' | 'sso' }) {
       {(state === 'error' || state === 'done') && (
         <div className="stack">
           {state === 'error' ? <p className="error">{t(error)}</p> : <p>{t('auth.verified')}</p>}
-          <a className="btn btn-primary" href="#/host">
+          <a className="btn btn-primary" href="#/login">
             {t('auth.backToLogin')}
           </a>
         </div>
