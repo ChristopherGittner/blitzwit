@@ -3,9 +3,10 @@ import { startRegistration } from '@simplewebauthn/browser';
 import type { ApiTokenInfo, AppConfig, IdentityInfo, PasskeyInfo } from '../../shared/types';
 import { go, queryParam } from '../App';
 import { api, session } from '../api';
-import { LangSwitch, Logo, usePublicBase, ToolIcon } from '../components';
+import { LangSwitch, Logo, Modal, usePublicBase, ToolIcon } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
 import { UserMenu, useUser } from './Login';
+import { RecoveryCodes } from './Recovery';
 
 export function Account() {
   const { t, lang } = useI18n();
@@ -221,15 +222,19 @@ export function Account() {
 
 function SignInMethods() {
   const { t, lang } = useI18n();
+  const { user } = useUser();
+  const [codesLeft, setCodesLeft] = useState(0);
+  const [showCodes, setShowCodes] = useState(false);
   const [cfg, setCfg] = useState<AppConfig>();
   const [passkeys, setPasskeys] = useState<PasskeyInfo[]>([]);
   const [identities, setIdentities] = useState<IdentityInfo[]>([]);
-  const [msg, setMsg] = useState(() => (isErrorKey(queryParam('error')) ? queryParam('error')! : queryParam('linked') ? 'account.linked' : ''));
+  const [msg, setMsg] = useState(() => (isErrorKey(queryParam('error')) ? queryParam('error')! : queryParam('linked') ? 'account.linked' : queryParam('recovered') ? 'recovery.used' : ''));
   const [name, setName] = useState('');
 
   const load = () => {
     void api.passkeys().then(setPasskeys);
     void api.identities().then(setIdentities);
+    void api.recoveryCodesLeft().then((r) => setCodesLeft(r.left));
   };
   useEffect(() => {
     void api.config().then(setCfg);
@@ -303,6 +308,37 @@ function SignInMethods() {
             </div>
           ) : (
             <p className="muted">{t('account.passkeysNeedHttps')}</p>
+          )}
+          {(passkeys.length > 0 || codesLeft > 0) && (
+            <>
+              <h4>🛟 {t('recovery.title')}</h4>
+              <p className="muted">{t('recovery.accountIntro')}</p>
+              <div className="row wrap">
+                <span>{t('recovery.left', { n: codesLeft })}</span>
+                {passkeys.length > 0 && (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      if (!codesLeft || confirm(t('recovery.replace'))) setShowCodes(true);
+                    }}
+                  >
+                    {t('recovery.create')}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {showCodes && (
+            // Only the button closes it, a stray click would lose the codes.
+            <Modal onClose={() => undefined}>
+              <RecoveryCodes
+                username={user.username}
+                onDone={() => {
+                  setShowCodes(false);
+                  load();
+                }}
+              />
+            </Modal>
           )}
         </>
       )}

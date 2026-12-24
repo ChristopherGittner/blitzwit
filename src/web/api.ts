@@ -68,7 +68,12 @@ const remote = {
   forgotPassword: (email: string, lang: string) => req<void>('POST', '/api/auth/forgot', { email, lang }),
   resetPassword: (token: string, password: string) => req<MaybeLogin>('POST', '/api/auth/reset', { token, password }),
   passkeyLoginOptions: () => req<{ flowId: string; options: unknown }>('POST', '/api/auth/passkey/options'),
-  passkeyLogin: (flowId: string, response: unknown) => req<Login>('POST', '/api/auth/passkey/verify', { flowId, response }),
+  passkeyLogin: (flowId: string, response: unknown) => 
+    req<Login & { needsRecoveryCodes: boolean }>('POST', '/api/auth/passkey/verify', { flowId, response }),
+  recoveryLogin: (username: string, code: string) => req<Login>('POST', '/api/auth/recovery', { username, code }),
+  recoveryCodesLeft: () => req<{ left: number }>('GET', '/api/me/recovery-codes'),
+  createRecoveryCodes: () => req<{ codes: string[] }>('POST', '/api/me/recovery-codes'),
+  confirmRecoveryCodes: () => req<void>('POST', '/api/me/recovery-codes/confirm'),
   ssoExchange: (code: string) => req<Login>('POST', '/api/auth/sso/exchange', { code }),
   setEmail: (email: string, lang: string) => req<User>('POST', '/api/me/email', { email, lang }),
   passkeys: () => req<PasskeyInfo[]>('GET', '/api/me/passkeys'),

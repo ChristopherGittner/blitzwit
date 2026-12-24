@@ -6,8 +6,9 @@ import { Logo, LangSwitch, SsoIcon, ToolIcon } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
 import { enterLocal, isLocal, leaveLocal, LOCAL_USER } from '../local';
 import { go, queryParam } from '../App';
+import { RecoveryCodes } from './Recovery';
 
-type State = { kind: 'checking' } | { kind: 'setup' } | { kind: 'login'; cfg: AppConfig } | { kind: 'ok'; user: User };
+type State = { kind: 'checking' } | { kind: 'setup' } | { kind: 'login'; cfg: AppConfig } | { kind: 'codes'; user: User } | { kind: 'ok'; user: User };
 
 const UserContext = createContext<{ user: User; setUser: (u: User) => void } | undefined>(undefined);
 
@@ -66,10 +67,10 @@ export function RequireUser({ children, admin = false, login = false }: { childr
     };
   }, []);
 
-  const signedIn = (token: string, user: User) => {
+  const signedIn = (token: string, user: User, needsRecoveryCodes = false) => {
     leaveLocal();
     session.set(token);
-    setState({ kind: 'ok', user });
+    setState({ kind: needsRecoveryCodes ? 'codes' : 'ok', user });
   };
 
   if (state.kind === 'checking') return <div className="center-screen">{t('common.loading')}</div>;
@@ -81,6 +82,13 @@ export function RequireUser({ children, admin = false, login = false }: { childr
       else setState({ kind: 'ok', user: LOCAL_USER });
     };
     return <AuthScreen cfg={state.cfg} onDone={signedIn} onLocal={startLocal} />;
+  }
+  if (state.kind === 'codes') {
+    return (
+      <AuthFrame>
+        <RecoveryCodes username={state.user.username} onDone={() => setState({ kind: 'ok', user: state.user })} skippable />
+      </AuthFrame>
+    );
   }
   if (admin && state.user.role !== 'admin') {
     return (
@@ -153,9 +161,9 @@ function SetupForm({ onDone }: { onDone: (token: string, user: User) => void }) 
   );
 }
 
-type Mode = 'login' | 'register' | 'registered' | 'forgot' | 'forgotSent';
+type Mode = 'login' | 'recovery' | 'register' | 'registered' | 'forgot' | 'forgotSent';
 
-function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: string, user: User) => void; onLocal: () => void }) {
+function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: string, user: User, needsRecoveryCodes?: boolean) => void; onLocal: () => void }) {
   const { t, lang } = useI18n();
   const [mode, setMode] = useState<Mode>('login');
   const [login, setLogin] = useState('');
@@ -163,6 +171,7 @@ function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: 
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [error, setError] = useState(() => (isErrorKey(queryParam('error')) ? queryParam('error')! : ''));
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
@@ -199,6 +208,13 @@ function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: 
       throw new Error('error.passkeyCancelled');
     }
     const res = await api.passkeyLogin(flowId, response);
+    onDone(res.token, res.user, res.needsRecoveryCodes);
+  });
+
+  const doRecovery = run(async () => {
+    const res = await api.recoveryLogin(login, code);
+    // Straight to where a new passkey can be added.
+    go('/account?recovered=1');
     onDone(res.token, res.user);
   });
 
@@ -244,6 +260,39 @@ function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: 
             ← {t('auth.backToLogin')}
           </button>
         </div>
+      </AuthFrame>
+    );
+  }
+
+  if (mode === 'recovery') {
+    return (
+      <AuthFrame>
+        <form className="stack" onSubmit={doRecovery}>
+          <h2>{t('recovery.loginTitle')}</h2>
+          <p className="muted">{t('recovery.loginIntro')}</p>
+          <input className="big-input" autoFocus autoComplete="username" placeholder={t('auth.usernameOrEmail')} value={login} onChange={(e) => setLogin(e.target.value)} />
+          <input
+            className="big-input recovery-input"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={60}
+            placeholder="XXXX-XXXX-XXXX-XXXX"
+            aria-label={t('recovery.code')}
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError('');
+            }}
+          />
+          {error && <p className="error">{t(error)}</p>}
+          <button className="btn btn-primary btn-big" disabled={busy || !login.trim() || !code.trim()}>
+            {t('login.submit')}
+          </button>
+          <button type="button" className="link-btn" onClick={() => switchTo('login')}>
+            ← {t('auth.backToLogin')}
+          </button>
+        </form>
       </AuthFrame>
     );
   }
@@ -343,6 +392,12 @@ function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: 
             </a>
           ))}
         </div>
+      )}
+      {/* Also without passkey support: a borrowed computer is when the codes are needed. */}
+      {a.passkeys && (
+        <button type="button" className="link-btn" onClick={() => switchTo('recovery')}>
+          {t('recovery.lost')}
+        </button>
       )}
       {a.emailSignup && (
         <p className="muted center">

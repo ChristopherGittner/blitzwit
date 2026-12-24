@@ -142,6 +142,34 @@ test('passwordless users, passkeys and SSO identities', async () => {
   store.close();
 });
 
+test('recovery codes sign in once and are replaced as a set', async () => {
+  const store = await mkStore();
+  const u = store.createUser('zoe', null, 'host', 'Zoe', { email: 'zoe@example.com' });
+  store.createUser('bob', 'secret123', 'host');
+  const old = store.createRecoveryCodes(u.id);
+  assert.equal(store.recoveryCodesLeft(u.id), 0, 'not saved yet');
+  const codes = store.createRecoveryCodes(u.id);
+  store.confirmRecoveryCodes(u.id);
+  assert.equal(new Set(codes).size, 10);
+  for (const c of codes) assert.match(c, /^([2-9A-HJ-NP-Z]{4}-){3}[2-9A-HJ-NP-Z]{4}$/);
+  assert.equal(store.recoveryCodesLeft(u.id), 10);
+
+  assert.equal(store.useRecoveryCode('zoe', old[0]), undefined, 'the old set is gone');
+  assert.equal(store.useRecoveryCode('bob', codes[0]), undefined, 'only for its own account');
+  assert.equal(store.useRecoveryCode('zoe', ''), undefined);
+  assert.equal(store.useRecoveryCode(' Zoe ', codes[0].toLowerCase().replaceAll('-', ' '))?.id, u.id);
+  assert.equal(store.useRecoveryCode('zoe', codes[0]), undefined, 'works once');
+  assert.equal(store.useRecoveryCode('zoe@example.com', codes[1])?.id, u.id);
+  assert.equal(store.recoveryCodesLeft(u.id), 8);
+
+  store.updateUser(u.id, { disabled: true });
+  assert.equal(store.useRecoveryCode('zoe', codes[2])?.disabled, true);
+  assert.equal(store.recoveryCodesLeft(u.id), 8, 'a disabled account keeps its codes');
+  store.eraseUser(u.id);
+  assert.equal(store.recoveryCodesLeft(u.id), 0);
+  store.close();
+});
+
 test('question bank: own items, tags, filters', async () => {
   const store = await mkStore();
   const admin = store.createUser('admin', 'secret123', 'admin');

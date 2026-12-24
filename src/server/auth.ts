@@ -422,6 +422,19 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
       store.touchPasskey(key.id, result.authenticationInfo.newCounter);
       const user = store.getUser(key.user_id);
       if (!user || user.disabled || user.pending || user.awaitingApproval) return res.status(403).json({ error: 'error.disabled' });
+      res.json({ ...signIn(user), needsRecoveryCodes: !store.recoveryCodesLeft(user.id) });
+    }),
+  );
+
+  pub.post(
+    '/recovery',
+    limited(authLimit),
+    V.body(V.recoverySchema),
+    wrap((req, res) => {
+      if (!settings().passkeys) return res.status(403).json({ error: 'error.forbidden' });
+      const user = store.useRecoveryCode(req.body.username, req.body.code);
+      if (!user) return res.status(401).json({ error: 'error.recoveryFailed' });
+      if (user.disabled || user.pending || user.awaitingApproval) return res.status(403).json({ error: 'error.disabled' });
       res.json(signIn(user));
     }),
   );
@@ -588,6 +601,29 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
     '/passkeys/:id',
     wrap((req, res) => {
       store.deletePasskey(req.user.id, String(req.params.id));
+      res.status(204).end();
+    }),
+  );
+
+  me.get(
+    '/recovery-codes',
+    wrap((req, res) => res.json({ left: store.recoveryCodesLeft(req.user.id) })),
+  );
+
+  me.post(
+    '/recovery-codes',
+    wrap((req, res) => {
+      if (!settings().passkeys || !store.listPasskeys(req.user.id).length) return res.status(403).json({ error: 'error.forbidden' });
+      // An API token given to an AI agent must not turn into a full login.
+      if (/^Bearer\s+bw_/i.test(req.get('authorization') ?? '')) return res.status(403).json({ error: 'error.forbidden' });
+      res.status(201).json({ codes: store.createRecoveryCodes(req.user.id) });
+    }),
+  );
+
+  me.post(
+    '/recovery-codes/confirm',
+    wrap((req, res) => {
+      store.confirmRecoveryCodes(req.user.id);
       res.status(204).end();
     }),
   );

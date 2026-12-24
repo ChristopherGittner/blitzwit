@@ -42,6 +42,7 @@ Blitzwit is built to be exposed to the internet, but a few things are up to you:
 - SSO uses the authorization code flow with PKCE, state and (OpenID Connect) nonce. GitHub logins
   are tied to the numeric account ID, and only confirmed email addresses count. Passkeys use WebAuthn with
   server-side challenges.
+- Recovery codes for lost passkeys are random (80 bits), work once and are stored only as hashes.
 - Email links come from the configured public address, never from the request's Host header.
 - CSV exports escape spreadsheet formulas.
 - The Docker image runs as an unprivileged user.

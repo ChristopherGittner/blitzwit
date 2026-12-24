@@ -180,6 +180,7 @@ export const codeSchema = z.object({ code: s(200) });
 export const setEmailSchema = z.object({ email: z.union([email, z.literal('')]), lang });
 export const passkeyVerifySchema = z.object({ flowId: s(100), response: z.object({ id: s(1500) }).passthrough() });
 export const passkeyAddSchema = z.object({ response: z.object({ id: s(1500) }).passthrough(), name: s(60).optional() });
+export const recoverySchema = z.object({ username: s(254), code: s(60) });
 export const testEmailSchema = z.object({ to: email, lang });
 
 const domains = z.array(s(253)).max(50);

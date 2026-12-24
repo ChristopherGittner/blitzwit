@@ -176,6 +176,8 @@ Everything here is under **⚙️ Settings** (admins only), stored in the databa
   sent to the browser. Each generation is one API request; hosts can run 20 per hour. Drafts
   always open in the editor for review.
 - **Passkeys** (on by default): users add them under Account. They need HTTPS (or localhost).
+  The first passkey login shows ten single-use recovery codes for signing in without the passkey.
+  New ones can be created under Account.
 - **Single sign-on**: add any OpenID Connect provider (issuer URL, client ID, client secret), or
   GitHub (client ID and secret of an [OAuth app](https://github.com/settings/developers)).
   Register the redirect URI shown there at your provider. Choose whether a first SSO login

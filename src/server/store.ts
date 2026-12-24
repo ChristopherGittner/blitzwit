@@ -88,6 +88,15 @@ export function verifyPassword(pw: string, stored: string): boolean {
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+const RECOVERY_CODES = 10;
+/** 32 characters without 0/O and 1/I, which look alike on paper. */
+const CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+/** 16 characters = 80 random bits, so a fast hash is enough. */
+const newRecoveryCode = () => [...randomBytes(16)].map((b, i) => (i && i % 4 === 0 ? '-' : '') + CODE_CHARS[b % 32]).join('');
+/** Dashes, spaces and lower case don't matter when typing a code. */
+const recoveryHash = (code: string) => sha256(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+
 const DUMMY_HASH = hashPassword('timing-equaliser');
 
 export class StoreError extends Error {}
@@ -175,6 +184,12 @@ export class Store {
         created_at TEXT NOT NULL,
         last_used TEXT
       );
+      CREATE TABLE IF NOT EXISTS recovery_codes (
+        code_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        confirmed INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS recovery_codes_user ON recovery_codes(user_id);
       CREATE TABLE IF NOT EXISTS identities (
         provider TEXT NOT NULL,
         subject TEXT NOT NULL,
@@ -431,7 +446,7 @@ export class Store {
 
   /**
    * A user deletes their own account: their quizzes, reports, challenges and saved questions go too
-   * (unlike deleteUser, which hands them to an admin). Sessions, tokens, passkeys and logins cascade.
+   * (unlike deleteUser, which hands them to an admin). Sessions, tokens, passkeys, recovery codes and logins go as well.
    */
   eraseUser(id: string): void {
     const u = this.getUser(id);
@@ -441,7 +456,7 @@ export class Store {
       for (const table of ['quizzes', 'reports', 'challenges', 'bank']) {
         this.db.prepare(`DELETE FROM ${table} WHERE owner_id = ?`).run(id);
       }
-      for (const table of ['sessions', 'api_tokens', 'passkeys', 'identities', 'email_tokens']) {
+      for (const table of ['sessions', 'api_tokens', 'passkeys', 'recovery_codes', 'identities', 'email_tokens']) {
         this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
       }
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
@@ -541,6 +556,41 @@ export class Store {
 
   deletePasskey(userId: string, id: string): void {
     this.db.prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?').run(id, userId);
+  }
+
+  // ---------- recovery codes (for people who lost their passkey) ----------
+
+  /** A new set of single-use codes. It replaces the old one; only hashes are stored. */
+  createRecoveryCodes(userId: string): string[] {
+    const codes = Array.from({ length: RECOVERY_CODES }, newRecoveryCode);
+    this.tx(() => {
+      this.db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
+      const add = this.db.prepare('INSERT INTO recovery_codes (code_hash, user_id) VALUES (?, ?)');
+      for (const c of codes) add.run(recoveryHash(c), userId);
+    });
+    return codes;
+  }
+
+  /** The user says they saved the codes. Until then the next passkey login shows a new set. */
+  confirmRecoveryCodes(userId: string): void {
+    this.db.prepare('UPDATE recovery_codes SET confirmed = 1 WHERE user_id = ?').run(userId);
+  }
+
+  /** Unused codes the user has saved. */
+  recoveryCodesLeft(userId: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = ? AND confirmed = 1').get(userId) as { n: number }).n;
+  }
+
+  /** Sign in with a username or email address and a recovery code. The code is used up, except for accounts that may not sign in. */
+  useRecoveryCode(login: string, code: string): User | undefined {
+    const key = String(login ?? '').trim().toLowerCase();
+    const hash = recoveryHash(code);
+    const r = this.db
+      .prepare('SELECT u.* FROM recovery_codes c JOIN users u ON u.id = c.user_id WHERE c.code_hash = ? AND (u.username = ? OR u.email = ? COLLATE NOCASE)')
+      .get(hash, key, key) as UserRow | undefined;
+    if (!r) return undefined;
+    if (!r.disabled && !r.pending && !r.awaiting_approval) this.db.prepare('DELETE FROM recovery_codes WHERE code_hash = ?').run(hash);
+    return toUser(r);
   }
 
   // ---------- SSO identities ----------
