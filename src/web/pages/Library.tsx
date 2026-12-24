@@ -145,7 +145,7 @@ export function Library() {
               e.target.value = '';
             }}
           />
-          {(aiReady || user.role === 'admin') && (
+          {aiReady && (
             <button className="btn btn-ai" onClick={() => setGenerating(true)}>
               ✨ {t('ai.button')}
             </button>
@@ -155,7 +155,7 @@ export function Library() {
           </button>
         </div>
       </div>
-      {generating && <GenerateDialog ready={aiReady} admin={user.role === 'admin'} onClose={() => setGenerating(false)} />}
+      {generating && <GenerateDialog onClose={() => setGenerating(false)} />}
       {user.local && <LocalStoragePanel unsaved={quizzes?.filter((q) => !q.backedUp).length ?? 0} onChange={load} />}
       {!user.local && <div className="seg" role="tablist">
         {(['all', 'mine', 'shared'] as const).map((f) => (
@@ -443,7 +443,7 @@ function AssignDialog({ quiz, maxDays, onClose }: { quiz: QuizSummary; maxDays?:
   );
 }
 
-function GenerateDialog({ ready, admin, onClose }: { ready: boolean; admin: boolean; onClose: () => void }) {
+function GenerateDialog({ onClose }: { onClose: () => void }) {
   const { t, lang } = useI18n();
   const [mode, setMode] = useState<'topic' | 'text'>('topic');
   const [topic, setTopic] = useState('');
@@ -470,25 +470,6 @@ function GenerateDialog({ ready, admin, onClose }: { ready: boolean; admin: bool
       setBusy(false);
     }
   };
-
-  if (!ready) {
-    return (
-      <Modal onClose={onClose}>
-        <h2>✨ {t('ai.title')}</h2>
-        <p className="muted">{t(admin ? 'ai.setupAdmin' : 'ai.setupAsk')}</p>
-        <div className="row end">
-          <button className="btn" onClick={onClose}>
-            {t('common.cancel')}
-          </button>
-          {admin && (
-            <a className="btn btn-primary" href="#/settings">
-              {t('ai.toSettings')}
-            </a>
-          )}
-        </div>
-      </Modal>
-    );
-  }
 
   return (
     <Modal onClose={busy ? () => undefined : onClose}>
