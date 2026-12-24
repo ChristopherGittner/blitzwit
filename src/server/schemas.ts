@@ -203,6 +203,7 @@ export const settingsSchema = z.object({
     .array(
       z.object({
         id: s(30),
+        kind: z.enum(['oidc', 'github']).default('oidc'),
         name: s(40),
         issuer: z.string().max(300).regex(/^(https?:\/\/[^\s"'<>]*)?$/i),
         clientId: s(300),

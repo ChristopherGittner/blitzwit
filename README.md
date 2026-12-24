@@ -41,8 +41,8 @@ browser, so there are no audio files and no third-party audio licenses.
 - **Help for question types** (`/#/help`, no login needed): what each type looks like on the big
   screen and on a phone, to try out, plus how it scores.
 - **Quiz files**: export and import a quiz with its pictures and sounds as one `.blitzwit` file.
-- **Sign-in options**: username/email + password, **passkeys**, **single sign-on** (any OpenID
-  Connect provider: Google, Microsoft, Authentik, Keycloak, ...). Optional **email sign-up**
+- **Sign-in options**: username/email + password, **passkeys**, **single sign-on** (GitHub and
+  any OpenID Connect provider: Google, Microsoft, Authentik, Keycloak, ...). Optional **email sign-up**
   with confirmation link and password reset once you add an SMTP server, and optional
   **admin approval** of new accounts.
 - **MCP endpoint** so AI agents (Claude, etc.) can create and edit quizzes for you, including a
@@ -176,7 +176,8 @@ Everything here is under **⚙️ Settings** (admins only), stored in the databa
   sent to the browser. Each generation is one API request; hosts can run 20 per hour. Drafts
   always open in the editor for review.
 - **Passkeys** (on by default): users add them under Account. They need HTTPS (or localhost).
-- **Single sign-on**: add any OpenID Connect provider (issuer URL, client ID, client secret).
+- **Single sign-on**: add any OpenID Connect provider (issuer URL, client ID, client secret), or
+  GitHub (client ID and secret of an [OAuth app](https://github.com/settings/developers)).
   Register the redirect URI shown there at your provider. Choose whether a first SSO login
   creates an account, and optionally limit it to email domains. Existing users can connect an
   SSO login under Account; a login whose verified email matches an existing confirmed account

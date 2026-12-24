@@ -39,7 +39,8 @@ Blitzwit is built to be exposed to the internet, but a few things are up to you:
   nosniff, same-origin referrer and opener policies, permissions policy).
 - Authentication uses `Authorization: Bearer` tokens, never cookies, so cross-site request
   forgery does not apply. Tokens never appear in URLs.
-- SSO uses the authorization code flow with PKCE, state and nonce. Passkeys use WebAuthn with
+- SSO uses the authorization code flow with PKCE, state and (OpenID Connect) nonce. GitHub logins
+  are tied to the numeric account ID, and only confirmed email addresses count. Passkeys use WebAuthn with
   server-side challenges.
 - Email links come from the configured public address, never from the request's Host header.
 - CSV exports escape spreadsheet formulas.

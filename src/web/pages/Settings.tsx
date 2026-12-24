@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react';
-import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoProvider } from '../../shared/types';
+import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoKind, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
-import { formatBytes, LangSwitch, Logo, ToolIcon } from '../components';
+import { formatBytes, LangSwitch, Logo, SsoIcon, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
 import { MusicSelect, useMusicPreview } from '../music';
 import { UserMenu, useUser } from './Login';
 
 const EMPTY_SMTP: SmtpSettings = { host: '', port: 587, security: 'starttls', user: '', password: '', from: '' };
 
-/** Common OIDC issuers, to save typing. Others work too. */
-const PRESETS: { name: string; issuer: string }[] = [
-  { name: 'Google', issuer: 'https://accounts.google.com' },
-  { name: 'Microsoft', issuer: 'https://login.microsoftonline.com/common/v2.0' },
-  { name: 'Authentik', issuer: 'https://auth.example.com/application/o/blitzwit/' },
-  { name: 'Keycloak', issuer: 'https://sso.example.com/realms/main' },
+/** Common providers, to save typing. Any other OIDC issuer works too. */
+const PRESETS: { name: string; kind: SsoKind; issuer: string }[] = [
+  { name: 'Google', kind: 'oidc', issuer: 'https://accounts.google.com' },
+  { name: 'Microsoft', kind: 'oidc', issuer: 'https://login.microsoftonline.com/common/v2.0' },
+  { name: 'Authentik', kind: 'oidc', issuer: 'https://auth.example.com/application/o/blitzwit/' },
+  { name: 'Keycloak', kind: 'oidc', issuer: 'https://sso.example.com/realms/main' },
+  { name: 'GitHub', kind: 'github', issuer: '' },
 ];
 
 const newProvider = (): SsoProvider => ({
   id: '',
+  kind: 'oidc',
   name: '',
   issuer: '',
   clientId: '',
@@ -58,6 +60,14 @@ export function Settings() {
   };
   const setSmtp = (patch: Partial<SmtpSettings>) => set({ smtp: { ...smtp, ...patch } });
   const setSso = (i: number, patch: Partial<SsoProvider>) => set({ sso: s.sso.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+
+  const applyPreset = (i: number, preset: (typeof PRESETS)[number]) => {
+    const p = s.sso[i];
+    // Keep a name the admin typed, but not the one of another preset.
+    const name = !p.name || PRESETS.some((x) => x.name === p.name) ? preset.name : p.name;
+    // The server drops the stored secret when the kind changes, so don't claim that it is still there.
+    setSso(i, { name, kind: preset.kind, issuer: preset.issuer, ...(p.kind !== preset.kind && { clientSecretSet: false }) });
+  };
 
   const save = async () => {
     setBusy(true);
@@ -216,7 +226,9 @@ export function Settings() {
         {s.sso.map((p, i) => (
           <div key={i} className="sso-box stack left">
             <div className="row space">
-              <strong>{p.name || t('settings.newProvider')}</strong>
+              <strong>
+                <SsoIcon kind={p.kind} /> {p.name || t('settings.newProvider')}
+              </strong>
               <div className="row">
                 {toggle(p.enabled, (v) => setSso(i, { enabled: v }), t('settings.enabled'))}
                 <button className="btn btn-danger" title={t('common.delete')} onClick={() => set({ sso: s.sso.filter((_, j) => j !== i) })}>
@@ -226,20 +238,23 @@ export function Settings() {
             </div>
             <div className="row wrap small">
               {PRESETS.map((pr) => (
-                <button key={pr.name} className="btn small" onClick={() => setSso(i, { name: p.name || pr.name, issuer: pr.issuer })}>
+                <button key={pr.name} className="btn small" onClick={() => applyPreset(i, pr)}>
                   {pr.name}
                 </button>
               ))}
             </div>
+            {p.kind === 'github' && <p className="muted small">{t('settings.githubHint')}</p>}
             <div className="form-grid">
               <label className="field">
                 {t('settings.buttonName')}
                 <input className="input" placeholder="Google" value={p.name} onChange={(e) => setSso(i, { name: e.target.value })} />
               </label>
-              <label className="field">
-                {t('settings.issuer')}
-                <input className="input" placeholder="https://accounts.google.com" value={p.issuer} onChange={(e) => setSso(i, { issuer: e.target.value })} />
-              </label>
+              {p.kind === 'oidc' && (
+                <label className="field">
+                  {t('settings.issuer')}
+                  <input className="input" placeholder="https://accounts.google.com" value={p.issuer} onChange={(e) => setSso(i, { issuer: e.target.value })} />
+                </label>
+              )}
               <label className="field">
                 Client ID
                 <input className="input" autoComplete="off" value={p.clientId} onChange={(e) => setSso(i, { clientId: e.target.value })} />

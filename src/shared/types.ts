@@ -654,11 +654,15 @@ export interface SmtpSettings {
   from: string;
 }
 
+/** 'github' is plain OAuth 2.0; everything else speaks OpenID Connect. */
+export type SsoKind = 'oidc' | 'github';
+
 export interface SsoProvider {
   id: string;
+  kind: SsoKind;
   /** Button label, e.g. "Google" or "Company login". */
   name: string;
-  /** OIDC issuer URL, e.g. https://accounts.google.com */
+  /** OIDC issuer URL, e.g. https://accounts.google.com. Not used for GitHub. */
   issuer: string;
   clientId: string;
   /** Write-only, like the SMTP password. */
@@ -692,7 +696,7 @@ export interface PublicAuthConfig {
   emailSignup: boolean;
   passwordReset: boolean;
   passkeys: boolean;
-  sso: { id: string; name: string }[];
+  sso: { id: string; name: string; kind: SsoKind }[];
 }
 
 export interface ApiTokenInfo {

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { startAuthentication } from '@simplewebauthn/browser';
 import type { AppConfig, User } from '../../shared/types';
 import { api, ApiError, session, type MaybeLogin } from '../api';
-import { Logo, LangSwitch, ToolIcon } from '../components';
+import { Logo, LangSwitch, SsoIcon, ToolIcon } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
 import { enterLocal, isLocal, leaveLocal, LOCAL_USER } from '../local';
 import { go, queryParam } from '../App';
@@ -339,7 +339,7 @@ function AuthScreen({ cfg, onDone, onLocal }: { cfg: AppConfig; onDone: (token: 
           )}
           {a.sso.map((p) => (
             <a key={p.id} className="btn btn-big" href={`/api/auth/sso/${p.id}/start`}>
-              🌐 {t('auth.ssoLogin', { name: p.name })}
+              <SsoIcon kind={p.kind} /> {t('auth.ssoLogin', { name: p.name })}
             </a>
           ))}
         </div>

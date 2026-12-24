@@ -11,6 +11,7 @@ import {
 } from '@simplewebauthn/server';
 import { randomId } from '../shared/quiz.js';
 import type { AuthSettings, IdentityInfo, PasskeyInfo, PublicAuthConfig, SmtpSettings, SsoProvider, User } from '../shared/types.js';
+import { githubAuthUrl, githubClaims } from './github.js';
 import { renderMail, sendMail, smtpReady, type MailKind } from './mail.js';
 import { EMAIL_RE, normalizeEmail, Store, StoreError } from './store.js';
 import * as V from './schemas.js';
@@ -47,6 +48,9 @@ const cleanDomains = (v: unknown): string[] =>
 
 const domainAllowed = (email: string, domains: string[]) => !domains.length || domains.includes(email.split('@')[1] ?? '');
 
+/** Has everything a login needs. GitHub has a fixed address but always wants the secret. */
+const ssoReady = (p: SsoProvider) => p.enabled && !!p.clientId && (p.kind === 'github' ? !!p.clientSecret : !!p.issuer);
+
 const wrap =
   (fn: (req: AuthedRequest, res: Response) => unknown | Promise<unknown>) => (req: Request, res: Response, next: NextFunction) =>
     Promise.resolve()
@@ -56,7 +60,11 @@ const wrap =
 export function createAuth(store: Store, opts: { limiter: (limit: number, windowMs: number) => Limiter; ipOf: (req: Request) => string }) {
   // ---------- settings ----------
 
-  const settings = (): AuthSettings => ({ ...DEFAULTS, ...(store.getSetting<AuthSettings>('auth') ?? {}) });
+  const settings = (): AuthSettings => {
+    const s = { ...DEFAULTS, ...(store.getSetting<AuthSettings>('auth') ?? {}) };
+    // Providers saved before GitHub was added have no kind.
+    return { ...s, sso: s.sso.map((p) => ({ ...p, kind: p.kind ?? 'oidc' })) };
+  };
 
   const publicConfig = (): PublicAuthConfig => {
     const s = settings();
@@ -65,7 +73,7 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
       emailSignup: mail && s.emailSignup,
       passwordReset: mail,
       passkeys: s.passkeys,
-      sso: s.sso.filter((p) => p.enabled && p.issuer && p.clientId).map((p) => ({ id: p.id, name: p.name })),
+      sso: s.sso.filter(ssoReady).map((p) => ({ id: p.id, name: p.name, kind: p.kind })),
     };
   };
 
@@ -96,12 +104,18 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
       };
     }
     const sso: SsoProvider[] = (Array.isArray(input.sso) ? input.sso : old.sso).slice(0, 10).map((p) => {
-      const prev = old.sso.find((o) => o.id === p.id);
-      const id = /^[a-z0-9-]{2,30}$/.test(String(p.id ?? '')) ? String(p.id) : randomId(8).toLowerCase();
+      const kind = p.kind === 'github' ? 'github' : 'oidc';
+      const known = old.sso.find((o) => o.id === p.id);
+      // Connected logins belong to the provider id. Another kind of provider needs a new id, or its
+      // account numbers could match someone's old login.
+      const prev = known?.kind === kind ? known : undefined;
+      const keepId = /^[a-z0-9-]{2,30}$/.test(String(p.id ?? '')) && (prev || !known);
+      const id = keepId ? String(p.id) : randomId(8).toLowerCase();
       return {
         id,
-        name: String(p.name ?? '').trim().slice(0, 40) || 'SSO',
-        issuer: String(p.issuer ?? '').trim().replace(/\/$/, '').slice(0, 300),
+        kind,
+        name: String(p.name ?? '').trim().slice(0, 40) || (kind === 'github' ? 'GitHub' : 'SSO'),
+        issuer: kind === 'github' ? '' : String(p.issuer ?? '').trim().replace(/\/$/, '').slice(0, 300),
         clientId: String(p.clientId ?? '').trim().slice(0, 300),
         clientSecret: p.clientSecret ? String(p.clientSecret).slice(0, 1000) : prev?.clientSecret ?? '',
         autoCreate: p.autoCreate === true,
@@ -188,12 +202,12 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
     lastUsed: p.last_used ?? undefined,
   });
 
-  // ---------- OIDC ----------
+  // ---------- SSO (OpenID Connect and GitHub) ----------
 
   const oidcConfigs = new Map<string, Promise<oidc.Configuration>>();
   const provider = (id: unknown) => {
-    const p = settings().sso.find((x) => x.id === id && x.enabled);
-    if (!p || !p.issuer || !p.clientId) throw new StoreError('error.notFound');
+    const p = settings().sso.find((x) => x.id === id);
+    if (!p || !ssoReady(p)) throw new StoreError('error.notFound');
     return p;
   };
   const oidcConfig = (p: SsoProvider) => {
@@ -207,8 +221,27 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
     }
     return c;
   };
-  type OidcFlow = { providerId: string; verifier: string; nonce: string; linkUserId?: string; redirectUri: string };
-  const oidcFlows = new Pending<OidcFlow>(TEN_MIN);
+  /** Finish an OIDC login: check the ID token and return its claims. */
+  const oidcClaims = async (p: SsoProvider, flow: SsoFlow, current: URL, state: string): Promise<Record<string, unknown>> => {
+    const config = await oidcConfig(p);
+    const tokens = await oidc.authorizationCodeGrant(config, current, {
+      pkceCodeVerifier: flow.verifier,
+      expectedNonce: flow.nonce,
+      expectedState: state,
+      idTokenExpected: true,
+    });
+    const claims: Record<string, unknown> = { ...(tokens.claims() ?? {}) };
+    if (!claims.email && tokens.access_token) {
+      try {
+        return { ...claims, ...(await oidc.fetchUserInfo(config, tokens.access_token, String(claims.sub ?? ''))) };
+      } catch {
+        /* userinfo is optional */
+      }
+    }
+    return claims;
+  };
+  type SsoFlow = { providerId: string; verifier: string; nonce: string; linkUserId?: string; redirectUri: string };
+  const ssoFlows = new Pending<SsoFlow>(TEN_MIN);
   const linkCodes = new Pending<string>(5 * 60_000);
   const loginCodes = new Pending<string>(60_000);
   const callbackPath = '/api/auth/sso/callback';
@@ -401,17 +434,19 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
     wrap(async (req, res) => {
       try {
         const p = provider(req.params.id);
-        const config = await oidcConfig(p);
+        const config = p.kind === 'github' ? undefined : await oidcConfig(p);
         const verifier = oidc.randomPKCECodeVerifier();
         const nonce = oidc.randomNonce();
         const redirectUri = baseUrl(req) + callbackPath;
         const linkUserId = req.query.link ? linkCodes.take(req.query.link) : undefined;
         if (req.query.link && !linkUserId) throw new StoreError('error.badLink');
-        const state = oidcFlows.put({ providerId: p.id, verifier, nonce, linkUserId, redirectUri });
+        const state = ssoFlows.put({ providerId: p.id, verifier, nonce, linkUserId, redirectUri });
+        const challenge = await oidc.calculatePKCECodeChallenge(verifier);
+        if (!config) return res.redirect(githubAuthUrl({ clientId: p.clientId, redirectUri, state, challenge }));
         const url = oidc.buildAuthorizationUrl(config, {
           redirect_uri: redirectUri,
           scope: 'openid email profile',
-          code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
+          code_challenge: challenge,
           code_challenge_method: 'S256',
           state,
           nonce,
@@ -427,29 +462,24 @@ export function createAuth(store: Store, opts: { limiter: (limit: number, window
   pub.get(
     '/sso/callback',
     wrap(async (req, res) => {
-      const flow = oidcFlows.take(req.query.state);
+      const flow = ssoFlows.take(req.query.state);
       const fail = (key: string) => res.redirect(`/#/${flow?.linkUserId ? 'account' : 'login'}?error=${encodeURIComponent(key)}`);
       if (!flow) return fail('error.ssoFailed');
       try {
         const p = provider(flow.providerId);
-        const config = await oidcConfig(p);
         const current = new URL(flow.redirectUri);
         current.search = new URL(req.originalUrl, 'http://x').search;
-        const tokens = await oidc.authorizationCodeGrant(config, current, {
-          pkceCodeVerifier: flow.verifier,
-          expectedNonce: flow.nonce,
-          expectedState: req.query.state as string,
-          idTokenExpected: true,
-        });
-        let claims: Record<string, unknown> = { ...(tokens.claims() ?? {}) };
+        let claims: Record<string, unknown>;
+        if (p.kind === 'github') {
+          const code = current.searchParams.get('code');
+          if (!code) throw new Error(`GitHub sent no code: ${current.searchParams.get('error') ?? 'unknown'}`);
+          claims = await githubClaims(
+            { clientId: p.clientId, clientSecret: p.clientSecret ?? '', code, redirectUri: flow.redirectUri, verifier: flow.verifier },
+            (email) => domainAllowed(normalizeEmail(email), p.allowedDomains),
+          );
+        } else claims = await oidcClaims(p, flow, current, req.query.state as string);
         const sub = String(claims.sub ?? '');
-        if (!claims.email && tokens.access_token) {
-          try {
-            claims = { ...claims, ...(await oidc.fetchUserInfo(config, tokens.access_token, sub)) };
-          } catch {
-            /* userinfo is optional */
-          }
-        }
+        if (!sub) throw new Error('Provider sent no account id');
         const email = claims.email ? normalizeEmail(claims.email) : undefined;
         // Some providers (e.g. Microsoft) omit email_verified; treat only an explicit true as verified.
         const emailVerified = claims.email_verified === true || claims.email_verified === 'true';
