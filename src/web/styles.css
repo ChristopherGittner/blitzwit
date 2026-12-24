@@ -225,6 +225,15 @@ a {
 }
 .logo-text span { color: var(--sun); }
 
+/* ---------- page with the legal links below ---------- */
+.screen { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.screen > :first-child { flex: 1 0 auto; }
+.screen > .center-screen { min-height: 0; }
+.screen > .page { width: 100%; }
+.host > .legal-foot { margin-top: auto; }
+/* Always in view, also on long pages. */
+.screen > .legal-foot { position: sticky; bottom: 0; z-index: 5; padding: 8px 10px; background: rgba(27, 29, 77, 0.92); color: #fff; }
+
 /* ---------- home / center ---------- */
 .center-screen {
   min-height: 100vh;
@@ -1118,8 +1127,8 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 /* ---------- legal pages, footer, content reports ---------- */
 .legal-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; padding: 14px 10px 18px; font-size: 0.85rem; position: relative; z-index: 1; }
-.legal-foot a, .legal-foot .link-btn { color: rgba(255, 255, 255, 0.85); text-decoration: underline; font-weight: 600; font-size: inherit; }
-.legal-foot a:hover, .legal-foot .link-btn:hover { color: #fff; }
+.legal-foot a, .legal-foot .link-btn { color: inherit; opacity: 0.9; text-decoration: underline; font-weight: 600; font-size: inherit; }
+.legal-foot a:hover, .legal-foot .link-btn:hover { opacity: 1; }
 .legal-page .legal-text { max-width: 760px; margin: 0 auto; text-align: left; line-height: 1.55; }
 .legal-text h3 { margin: 1.2em 0 0.3em; }
 .legal-text a { word-break: break-all; }

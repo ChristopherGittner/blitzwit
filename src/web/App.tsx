@@ -149,11 +149,17 @@ export function App({ startLang }: { startLang: Lang }) {
   return (
     <I18nContext.Provider value={ctx}>
       <Backdrop />
-      {page}
+      {/* Game screens show the legal links themselves, only where there's room (join, lobby, podium). */}
+      {['live', 'tv', 'play', 'c'].includes(first ?? '') ? (
+        page
+      ) : (
+        <div className="screen">
+          {page}
+          <LegalFooter />
+        </div>
+      )}
       {/* Never for players or on the TV screen. */}
       {!['tv', 'play', 'c'].includes(first ?? '') && <LeaveReminder />}
-      {/* Game screens show the links themselves, only where there's room (join, lobby, podium). */}
-      {!['edit', 'live', 'tv', 'play', 'c'].includes(first ?? '') && <LegalFooter />}
     </I18nContext.Provider>
   );
 }

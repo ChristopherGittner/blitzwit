@@ -25,6 +25,7 @@ import {
 import { useI18n } from '../i18n';
 import { saveLocalReport } from '../local';
 import { go } from '../App';
+import { LegalFooter } from './Legal';
 import { BADGE_ICONS, formatNum } from './Play';
 
 /** The live host screen. With `tv` (the TV link's secret) it is a read-only copy for a second screen. */
@@ -221,6 +222,7 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
           }}
         />
       )}
+      {!tv && view.phase === 'lobby' && <LegalFooter />}
     </div>
   );
 }
