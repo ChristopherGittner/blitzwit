@@ -328,6 +328,7 @@ const de: Dict = {
   'legal.privacy': "Datenschutzerklärung",
   'legal.terms': "Nutzungsbedingungen",
   'legal.empty': "Diese Seite hat noch keinen Text.",
+  'foot.madeWithAi': "Mit KI programmiert, aber Open Source",
   'report.button': "Inhalt melden",
   'report.title': "Dieses Quiz melden",
   'report.intro': "Sag den Betreibern dieses Servers Bescheid, wenn dieses Quiz etwas Illegales, Beleidigendes oder fremde Inhalte enthält. Deine Meldung geht an die Admins, nicht an den Host.",

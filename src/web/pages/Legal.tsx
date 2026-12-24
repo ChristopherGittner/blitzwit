@@ -88,12 +88,13 @@ export function LegalView({ page }: { page: string }) {
   );
 }
 
-/** Small links to the legal pages, plus "Report content" where players see a quiz. */
+const REPO_URL = 'https://github.com/ChristopherGittner/blitzwit';
+
+/** Small links to the legal pages and the source code, plus "Report content" where players see a quiz. */
 export function LegalFooter({ report }: { report?: { pin: string } | { challenge: string } }) {
   const { t } = useI18n();
   const pages = useLegalPages();
   const [reporting, setReporting] = useState(false);
-  if (!pages.length && !report) return null;
   return (
     <footer className="legal-foot">
       {pages.map((p) => (
@@ -106,6 +107,12 @@ export function LegalFooter({ report }: { report?: { pin: string } | { challenge
           ⚑ {t('report.button')}
         </button>
       )}
+      <span>
+        {t('foot.madeWithAi')} ·{' '}
+        <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+          GitHub
+        </a>
+      </span>
       {reporting && report && <ReportDialog target={report} onClose={() => setReporting(false)} />}
     </footer>
   );

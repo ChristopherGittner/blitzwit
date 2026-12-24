@@ -328,6 +328,7 @@ const tr: Dict = {
   'legal.privacy': 'Gizlilik politikası',
   'legal.terms': 'Kullanım koşulları',
   'legal.empty': 'Bu sayfada henüz metin yok.',
+  'foot.madeWithAi': 'Yapay zekâ ile programlandı ama açık kaynak',
   'report.button': 'İçeriği bildir',
   'report.title': 'Bu quizi bildir',
   'report.intro': 'Bu quiz yasa dışı, saldırgan ya da başkasına ait bir içerik barındırıyorsa bunu sunucuyu işletenlere bildir. Bildirimin quizi sunan kişiye değil, yöneticilere gider.',

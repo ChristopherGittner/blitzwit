@@ -327,6 +327,7 @@ const en = {
   'legal.privacy': "Privacy policy",
   'legal.terms': "Terms of use",
   'legal.empty': "This page has no text yet.",
+  'foot.madeWithAi': "Programmed with AI, but open source",
   'report.button': "Report content",
   'report.title': "Report this quiz",
   'report.intro': "Tell the people running this server if this quiz contains something illegal, offensive or someone else's content. Your report goes to the admins, not to the host.",

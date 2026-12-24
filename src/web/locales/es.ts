@@ -328,6 +328,7 @@ const es: Dict = {
   'legal.privacy': 'Política de privacidad',
   'legal.terms': 'Condiciones de uso',
   'legal.empty': 'Esta página aún no tiene texto.',
+  'foot.madeWithAi': 'Programado con IA, pero de código abierto',
   'report.button': 'Denunciar contenido',
   'report.title': 'Denunciar este quiz',
   'report.intro': 'Avisa a los responsables de este servidor si este quiz contiene algo ilegal, ofensivo o contenido de otra persona. Tu denuncia llega a los administradores, no al presentador.',

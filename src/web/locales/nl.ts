@@ -328,6 +328,7 @@ const nl: Dict = {
   'legal.privacy': 'Privacybeleid',
   'legal.terms': 'Gebruiksvoorwaarden',
   'legal.empty': 'Deze pagina heeft nog geen tekst.',
+  'foot.madeWithAi': 'Geprogrammeerd met AI, maar open source',
   'report.button': 'Inhoud melden',
   'report.title': 'Deze quiz melden',
   'report.intro': 'Laat de beheerders van deze server weten of deze quiz iets illegaals, kwetsends of andermans inhoud bevat. Je melding gaat naar de beheerders, niet naar de host.',
