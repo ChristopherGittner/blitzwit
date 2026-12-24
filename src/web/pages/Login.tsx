@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { startAuthentication } from '@simplewebauthn/browser';
 import type { AppConfig, User } from '../../shared/types';
 import { api, ApiError, session, type MaybeLogin } from '../api';
-import { Logo, LangSwitch } from '../components';
+import { Logo, LangSwitch, ToolIcon } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
 import { enterLocal, isLocal, leaveLocal, LOCAL_USER } from '../local';
 import { go, queryParam } from '../App';
@@ -451,8 +451,8 @@ export function UserMenu() {
           </a>
         </>
       )}
-      <button className="btn" title={t('user.logout')} onClick={() => void logout()}>
-        ⏻
+      <button className="btn btn-icon" title={t('user.logout')} aria-label={t('user.logout')} onClick={() => void logout()}>
+        <ToolIcon name="power" />
       </button>
     </>
   );

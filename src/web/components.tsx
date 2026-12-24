@@ -750,6 +750,7 @@ const TOOL_ICONS = {
       <path d="M8.3 10.8l7.4-4.4M8.3 13.2l7.4 4.4" />
     </>
   ),
+  power: <path d="M12 3v9M6.8 6.3a8.3 8.3 0 1 0 10.4 0" />,
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   bank: <path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 4.5l3.8 1-3.9 14.5-3.8-1" />,
 };
