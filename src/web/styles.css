@@ -1189,7 +1189,8 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .help-tags { display: flex; gap: 8px; flex-wrap: wrap; }
 .help-tag { background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; padding: 2px 12px; font-weight: 600; font-size: 0.9rem; }
 .help-tag.scored { background: var(--sun); }
-.help-steps { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.help-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.help-steps { display: flex; flex-wrap: wrap; gap: 8px; }
 .help-steps button { font: inherit; font-weight: 600; padding: 7px 16px; border-radius: 999px; border: 3px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
 .help-steps button.active { background: var(--sun); }
 /* Both screens are equally high: the columns share the width by aspect ratio. */
@@ -1224,6 +1225,40 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
   .help-devices { grid-template-columns: 1fr; }
   .fig-phone { width: min(320px, 100%); justify-self: center; }
   .help-rules > div { grid-template-columns: 1fr; }
+}
+
+/* ---------- preview in the editor ---------- */
+.editor:has(.with-preview) { max-width: 1800px; }
+.with-preview > .q-edit { min-width: 0; }
+.editor-preview { min-width: 0; }
+.editor-preview h2 { margin: 0; font-size: 1.15rem; }
+.editor-preview .help-bar { justify-content: flex-start; }
+.editor-preview .preview-size { margin-left: auto; }
+.editor-preview .help-try { font-size: 0.9rem; }
+.preview-big { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: grid; padding: 20px; background: rgba(10, 12, 40, 0.88); }
+/* As wide as fits without scrolling: both screens together are about twice as wide as high. */
+.preview-big > .preview-box { margin: auto; width: min(100%, (100vh - 190px) * 2.25); }
+/* Less room for the form: its answer fields have to shrink with it. */
+.with-preview .choice-edit { min-width: 0; }
+.with-preview .choice-edit input { min-width: 0; }
+.with-preview .image-preview { flex-wrap: wrap; }
+@media (min-width: 801px) {
+  /* The preview follows right after the form, however long the list is. */
+  .with-preview { grid-template-rows: auto 1fr; }
+  .with-preview > .q-list { grid-row: 1 / span 2; }
+  .editor-preview:not(.preview-big) { grid-column: 2; }
+}
+@media (min-width: 1250px) {
+  .with-preview { grid-template-columns: 260px minmax(0, 1fr) clamp(360px, 30vw, 560px); }
+  .editor-preview:not(.preview-big) { grid-column: 3; }
+  .editor-preview:not(.preview-big) > .preview-box { position: sticky; top: 14px; }
+  .editor-preview:not(.preview-big) .help-devices { grid-template-columns: 1fr; gap: 14px; }
+  .editor-preview:not(.preview-big) .help-devices figcaption { margin-top: 16px; font-size: 0.9rem; }
+  /* The phone takes the height the big screen leaves over. */
+  .editor-preview:not(.preview-big) .fig-phone { justify-self: center; width: clamp(150px, (100vh - 270px - clamp(360px, 30vw, 560px) * 0.6) * 0.513, 300px); }
+}
+@media (max-width: 800px) {
+  .editor-preview { order: 1; margin: 4px 0 10px; }
 }
 
 /* ---------- phones ---------- */

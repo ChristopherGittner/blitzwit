@@ -233,8 +233,8 @@ export function HostStage({ view, onNext, onJudge, demo }: { view: HostView; onN
   return (
     <>
       {view.phase === 'getready' && <GetReady view={view} />}
-      {view.phase === 'question' && q?.type === 'slide' && <SlideScreen q={q} onNext={onNext} />}
-      {view.phase === 'question' && q?.type === 'buzzer' && <BuzzerScreen view={view} onSkip={onNext} onJudge={onJudge} />}
+      {view.phase === 'question' && q?.type === 'slide' && <SlideScreen q={q} onNext={onNext} demo={demo} />}
+      {view.phase === 'question' && q?.type === 'buzzer' && <BuzzerScreen view={view} onSkip={onNext} onJudge={onJudge} demo={demo} />}
       {view.phase === 'question' && q?.type !== 'slide' && q?.type !== 'buzzer' && <QuestionScreen view={view} onSkip={onNext} demo={demo} />}
       {view.phase === 'vote' && <VoteScreen view={view} onNext={onNext} demo={demo} />}
       {view.phase === 'reveal' && <RevealScreen view={view} onNext={onNext} />}
@@ -363,7 +363,7 @@ function GetReady({ view }: { view: HostView }) {
   );
 }
 
-function SlideScreen({ q, onNext }: { q: PublicQuestion; onNext: () => void }) {
+function SlideScreen({ q, onNext, demo }: { q: PublicQuestion; onNext: () => void; demo?: boolean }) {
   const { t } = useI18n();
   return (
     <div className="question-screen center">
@@ -372,7 +372,7 @@ function SlideScreen({ q, onNext }: { q: PublicQuestion; onNext: () => void }) {
         {q.body && <p>{q.body}</p>}
       </div>
       <div className="q-media">
-        <QuestionMedia q={q} playing />
+        <QuestionMedia q={q} playing autoPlayClip={!demo} />
       </div>
       <button className="btn btn-primary btn-big next-btn" onClick={onNext}>
         {t('host.next')} →
@@ -406,7 +406,7 @@ function QuestionScreen({ view, onSkip, demo }: { view: HostView; onSkip: () => 
   );
 }
 
-function BuzzerScreen({ view, onSkip, onJudge }: { view: HostView; onSkip: () => void; onJudge: (correct: boolean) => void }) {
+function BuzzerScreen({ view, onSkip, onJudge, demo }: { view: HostView; onSkip: () => void; onJudge: (correct: boolean) => void; demo?: boolean }) {
   const { t } = useI18n();
   const q = view.question!;
   const [peek, setPeek] = useState(false);
@@ -437,7 +437,7 @@ function BuzzerScreen({ view, onSkip, onJudge }: { view: HostView; onSkip: () =>
             </div>
           ) : (
             <>
-              <QuestionMedia q={q} playing revealMs={q.timeLimit * 1000} />
+              <QuestionMedia q={q} playing autoPlayClip={!demo} revealMs={q.timeLimit * 1000} />
               <div className="buzz-open pulse">🔔 {t('host.buzzOpen')}</div>
             </>
           )}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toPublicQuestion, usesShuffle } from '../../shared/quiz';
 import { evaluate, pointsFor } from '../../shared/scoring';
 import {
@@ -10,7 +10,7 @@ import {
   type PlayerResult,
   type PlayerView,
   type QuestionType,
-  type RevealData,
+  type ThemeId,
 } from '../../shared/types';
 import { audio } from '../audio';
 import { Logo } from '../components';
@@ -18,7 +18,8 @@ import { useI18n } from '../i18n';
 import { HostStage } from '../pages/HostLive';
 import { PlayerPhase, resultClass } from '../pages/Play';
 import { DeviceFrame } from './DeviceFrame';
-import { addAnswer, CROWD, doorbellUrl, makeSample, YOU } from './samples';
+import { shapeOf } from './draft';
+import { addAnswer, CROWD, doorbellUrl, makeSample, YOU, type Sample } from './samples';
 import type { SampleTexts } from './texts';
 
 type Step = 'question' | 'buzzed' | 'ideas' | 'vote' | 'result';
@@ -33,22 +34,35 @@ const LOCKED_MS = 1100;
 /** The example clock stands still at this share of the time. */
 const TIME_LEFT = 0.7;
 
-/** Big screen and phone side by side, made of the real game screens and an example question. The phone can be used. */
+/** The example question of a type, for its help page. */
 export function Preview({ type, texts }: { type: QuestionType; texts: SampleTexts }) {
+  const { t } = useI18n();
+  const [sample, setSample] = useState<Sample>();
+  const example = useMemo(() => makeSample(type, texts), [type, texts]);
+  useEffect(() => {
+    setSample(type === 'audio' ? { ...example, q: { ...example.q, audio: { url: doorbellUrl(), start: 0, end: 0 } } } : example);
+  }, [example, type]);
+  return (
+    <section className="help-preview">
+      <QuestionPreview sample={sample?.q.id === example.q.id ? sample : example} number={3} count={10} />
+      {type !== 'slide' && <p className="help-try">👆 {t('help.tryIt')}</p>}
+    </section>
+  );
+}
+
+/** Big screen and phone side by side, made of the real game screens. The phone can be used. */
+export function QuestionPreview({ sample, theme = 'lagoon', number, count, tools }: { sample: Sample; theme?: ThemeId; number: number; count: number; tools?: ReactNode }) {
   const { t, lang } = useI18n();
-  const sample = useMemo(() => makeSample(type, texts), [type, texts]);
-  const { shuffle } = sample;
-  const [q, setQ] = useState(sample.q);
-  useEffect(() => setQ(type === 'audio' ? { ...sample.q, audio: { url: doorbellUrl(), start: 0, end: 0 } } : sample.q), [sample, type]);
+  const { q, shuffle } = sample;
+  const { type } = q;
   const steps = stepsOf(type);
   const [step, setStep] = useState<Step>('question');
   const [round, setRound] = useState(0);
   const [locked, setLocked] = useState(false);
   const [buzzedOut, setBuzzedOut] = useState(false);
-  const [mine, setMine] = useState<{ reveal: RevealData; result: PlayerResult }>();
+  const [mine, setMine] = useState<Answer>();
   const [votes, setVotes] = useState<number[]>([]);
   const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const goTo = (s: Step) => {
     window.clearTimeout(timer.current);
@@ -61,6 +75,23 @@ export function Preview({ type, texts }: { type: QuestionType; texts: SampleText
     }
     setStep(s);
   };
+  // Another question starts over. Edits keep the step, but answers that no longer fit are dropped.
+  const subject = `${q.id} ${type}`;
+  const shape = shapeOf(q);
+  const [shown, setShown] = useState({ subject, shape });
+  if (shown.subject !== subject || shown.shape !== shape) {
+    setShown({ subject, shape });
+    setMine(undefined);
+    setLocked(false);
+    setRound((n) => n + 1);
+    if (shown.subject !== subject) {
+      setVotes([]);
+      setBuzzedOut(false);
+      setStep('question');
+    }
+  }
+  useEffect(() => () => window.clearTimeout(timer.current), [subject, shape]);
+
   const lockThen = (s: Step) => {
     setLocked(true);
     timer.current = window.setTimeout(() => goTo(s), LOCKED_MS);
@@ -78,8 +109,7 @@ export function Preview({ type, texts }: { type: QuestionType; texts: SampleText
     audio.unlock();
     if (event === 'player:answer') {
       const { answer } = payload as { answer: Answer };
-      const ev = evaluate(q, answer, usesShuffle(q) ? shuffle : undefined);
-      setMine({ reveal: addAnswer(sample.reveal, q, answer, ev.correct), result: resultFor(ev.quality, ev.correct) });
+      setMine(answer);
       lockThen(steps[1]);
     } else if (event === 'player:buzz') goTo('buzzed');
     else if (event === 'player:vote') {
@@ -91,7 +121,7 @@ export function Preview({ type, texts }: { type: QuestionType; texts: SampleText
 
   const judge = (correct: boolean) => {
     if (correct) {
-      setMine({ reveal: { ...sample.reveal, buzzWinner: YOU }, result: resultFor(1, true) });
+      setMine({ kind: 'buzz', correct: true });
       goTo('result');
     } else {
       setBuzzedOut(true);
@@ -100,22 +130,23 @@ export function Preview({ type, texts }: { type: QuestionType; texts: SampleText
   };
 
   // What the game would send to both screens.
-  let reveal = mine?.reveal ?? sample.reveal;
+  const ev = mine && evaluate(q, mine, usesShuffle(q) ? shuffle : undefined);
+  let reveal = mine && ev ? addAnswer(sample.reveal, q, mine, ev.correct) : sample.reveal;
   if (type === 'brainstorm') {
     const ideas = reveal.ideas!.map((i) => (step === 'result' ? { ...i, votes: i.votes + (votes.includes(i.id) ? 1 : 0) } : { ...i, votes: 0 }));
     reveal = { ...reveal, voted: step === 'result', ideas: ideas.sort((a, b) => b.votes - a.votes) };
   }
   // Someone who jumps to the results sees a right answer, except after a wrong one in the buzzer round.
-  const result = mine?.result ?? resultFor(buzzedOut ? 0 : 1, !buzzedOut);
+  const result = ev ? resultFor(ev.quality, ev.correct) : resultFor(buzzedOut ? 0 : 1, !buzzedOut);
   if (type === 'buzzer' && !buzzedOut) reveal = { ...reveal, buzzWinner: YOU };
   const phase: Phase = step === 'question' || step === 'buzzed' ? 'question' : step === 'vote' ? 'vote' : 'reveal';
   const voteMs = 30_000;
   const common = {
     pin: PIN,
     phase,
-    theme: 'lagoon' as const,
-    questionIndex: 2,
-    questionCount: 10,
+    theme,
+    questionIndex: number - 1,
+    questionCount: count,
     question: toPublicQuestion(q, shuffle),
     remainingMs: (step === 'vote' ? voteMs : q.timeLimit * 1000) * TIME_LEFT,
     totalMs: step === 'vote' ? voteMs : q.timeLimit * 1000,
@@ -151,23 +182,28 @@ export function Preview({ type, texts }: { type: QuestionType; texts: SampleText
   };
 
   return (
-    <section className="help-preview">
-      {steps.length > 1 && (
-        <div className="help-steps" role="group" aria-label={t('help.steps')}>
-          {steps.map((s, i) => (
-            <button key={s} type="button" className={s === step ? 'active' : ''} aria-pressed={s === step} onClick={() => goTo(s)}>
-              {i + 1}. {t(`help.step.${s}`)}
-            </button>
-          ))}
+    <>
+      {(steps.length > 1 || tools) && (
+        <div className="help-bar">
+          {steps.length > 1 && (
+            <div className="help-steps" role="group" aria-label={t('help.steps')}>
+              {steps.map((s, i) => (
+                <button key={s} type="button" className={s === step ? 'active' : ''} aria-pressed={s === step} onClick={() => goTo(s)}>
+                  {i + 1}. {t(`help.step.${s}`)}
+                </button>
+              ))}
+            </div>
+          )}
+          {tools}
         </div>
       )}
       <div className="help-devices">
         <figure className="fig-screen">
-          <DeviceFrame width={1280} height={760} title={t('help.bigScreen')} className="device-tv">
+          <DeviceFrame width={1280} height={760} title={t('help.bigScreen')} className="device-tv" theme={theme}>
             <div className={`host phase-${phase}`}>
               <header className="host-bar">
                 <Logo size={34} />
-                <span className="pill">3/10 · PIN {PIN}</span>
+                <span className="pill">{number}/{count} · PIN {PIN}</span>
               </header>
               <HostStage key={`${lang}-${step}`} view={host} onNext={next} onJudge={judge} demo />
             </div>
@@ -175,11 +211,11 @@ export function Preview({ type, texts }: { type: QuestionType; texts: SampleText
           <figcaption>🖥️ {t('help.bigScreen')}</figcaption>
         </figure>
         <figure className="fig-phone">
-          <DeviceFrame width={390} height={760} title={t('help.phone')} className="device-phone">
+          <DeviceFrame width={390} height={760} title={t('help.phone')} className="device-phone" theme={theme}>
             <div className={`player phase-${phase} ${resultClass(player)}`}>
               <header className="player-bar">
                 <span className="pill">PIN {PIN}</span>
-                <span className="pill">3/10</span>
+                <span className="pill">{number}/{count}</span>
               </header>
               <main className="player-main">
                 <PlayerPhase key={`${lang}-${round}`} view={player} send={send} autoFocus={false} />
@@ -195,7 +231,6 @@ export function Preview({ type, texts }: { type: QuestionType; texts: SampleText
           <figcaption>📱 {t('help.phone')}</figcaption>
         </figure>
       </div>
-      {type !== 'slide' && <p className="help-try">👆 {t('help.tryIt')}</p>}
-    </section>
+    </>
   );
 }

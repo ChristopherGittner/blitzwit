@@ -20,7 +20,7 @@ const TREASURE = { x: 0.744, y: 0.73, r: 0.07, aspect: 800 / 500 };
 const spread = (counts: number[], first: number) => counts.flatMap((n, i) => Array<number>(n).fill(first + i));
 const mean = (v: number[]) => Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10;
 
-function numberReveal(type: QuestionType, counts: number[]): RevealData {
+export function numberReveal(type: QuestionType, counts: number[]): RevealData {
   const values = spread(counts, type === 'nps' ? 0 : 1);
   const data: RevealData = { counts, correct: [], answeredCount: values.length, average: mean(values) };
   if (type === 'nps') {

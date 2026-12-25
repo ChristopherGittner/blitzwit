@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { ThemeId } from '../../shared/types';
 import { Backdrop } from '../components';
 
 /**
@@ -7,7 +8,7 @@ import { Backdrop } from '../components';
  * They render into an empty frame of our own, so viewport units, media queries and fixed
  * positions follow the pretend screen instead of the browser window.
  */
-export function DeviceFrame({ width, height, title, className, children }: { width: number; height: number; title: string; className: string; children: ReactNode }) {
+export function DeviceFrame({ width, height, title, className, theme, children }: { width: number; height: number; title: string; className: string; theme: ThemeId; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [root, setRoot] = useState<HTMLElement>();
@@ -28,7 +29,6 @@ export function DeviceFrame({ width, height, title, className, children }: { wid
     doc.open();
     doc.write('<!doctype html><html><head></head><body><div id="root"></div></body></html>');
     doc.close();
-    doc.body.className = 'theme-lagoon';
     let gone = false;
     const styles = [...document.querySelectorAll<HTMLElement>('style, link[rel="stylesheet"]')].map((el) => {
       const copy = doc.importNode(el, true);
@@ -49,6 +49,10 @@ export function DeviceFrame({ width, height, title, className, children }: { wid
       setRoot(undefined);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (root) root.ownerDocument.body.className = `theme-${theme}`;
+  }, [root, theme]);
 
   return (
     <div className={`device ${className}`}>

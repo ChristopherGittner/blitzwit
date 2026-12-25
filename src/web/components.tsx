@@ -588,7 +588,7 @@ export function QuestionMedia({
 }: {
   q: PublicQuestion;
   playing: boolean;
-  /** False: an audio clip waits until someone clicks the speaker. */
+  /** False: videos and audio clips wait until someone starts them. */
   autoPlayClip?: boolean;
   revealMs?: number;
 }) {
@@ -596,7 +596,7 @@ export function QuestionMedia({
     const id = youtubeId(q.video.url);
     if (id) {
       const params = new URLSearchParams({
-        autoplay: "1",
+        autoplay: autoPlayClip ? "1" : "0",
         rel: "0",
         modestbranding: "1",
         start: String(q.video.start),
@@ -617,7 +617,7 @@ export function QuestionMedia({
       <video
         className="q-video"
         src={`${q.video.url}#t=${q.video.start}${end}`}
-        autoPlay
+        autoPlay={autoPlayClip}
         controls
         playsInline
       />
@@ -752,6 +752,7 @@ const TOOL_ICONS = {
     </>
   ),
   power: <path d="M12 3v9M6.8 6.3a8.3 8.3 0 1 0 10.4 0" />,
+  enlarge: <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />,
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   bank: <path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 4.5l3.8 1-3.9 14.5-3.8-1" />,
 };

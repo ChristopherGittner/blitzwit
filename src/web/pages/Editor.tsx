@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import { isLocal, mediaSrc } from '../local';
 import { TYPE_GROUPS, TYPE_ICONS } from '../questionTypes';
 import { BankPicker, SaveToBank } from './Bank';
+import { EditorPreview, usePreviewOpen } from './EditorPreview';
 
 export function Editor({ id }: { id: string }) {
   const { t } = useI18n();
@@ -18,6 +19,7 @@ export function Editor({ id }: { id: string }) {
   const [saveError, setSaveError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = usePreviewOpen();
 
   useEffect(() => {
     api.quiz(id).then(setQuiz).catch((e) => setStatus(e.message));
@@ -151,6 +153,9 @@ export function Editor({ id }: { id: string }) {
           {saveError && <span className="error">{t(saveError)}</span>}
           {dirty ? <span className="muted">{t('edit.unsaved')}</span> : status && <span className="ok">✔ {t(status)}</span>}
           <LangSwitch />
+          <button className="btn" aria-pressed={previewOpen} onClick={() => setPreviewOpen(!previewOpen)}>
+            👁 {t(previewOpen ? 'edit.previewHide' : 'edit.previewShow')}
+          </button>
           <button className="btn" title={t(readOnly ? 'lib.export' : 'edit.exportHint')} onClick={exportFile} disabled={exporting}>
             <ToolIcon name="download" /> {t('lib.export')}
           </button>
@@ -167,7 +172,7 @@ export function Editor({ id }: { id: string }) {
       </header>
       {readOnly && <div className="readonly-banner card">🔒 {t('editor.readOnly', { name: quiz.ownerName || '?' })}</div>}
 
-      <div className="editor-body">
+      <div className={`editor-body ${previewOpen && current ? 'with-preview' : ''}`}>
         <aside className="q-list">
           <textarea
             readOnly={readOnly}
@@ -266,6 +271,7 @@ export function Editor({ id }: { id: string }) {
             <div className="card empty">{t('lib.empty')}</div>
           )}
         </main>
+        {previewOpen && current && <EditorPreview question={current} theme={quiz.theme} number={sel + 1} count={qs.length} />}
       </div>
       {bankOpen && (
         <BankPicker

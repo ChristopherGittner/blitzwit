@@ -26,6 +26,8 @@ browser, so there are no audio files and no third-party audio licenses.
 - **Power-ups** (double points, 50/50, time freeze; each once per game), **battle royale** mode
   (wrong answers knock players out) and **achievement badges** on the podium.
 - **TV / spectator view**: a read-only screen for a projector or a second display.
+- **Live preview in the editor**: see each question on the big screen and on a player's phone while
+  you type, results included. The phone can be used to try an answer.
 - **Question bank**: save questions with tags and reuse them in any quiz.
 - **AI quiz generator**: make a draft quiz from a topic or a pasted text, with Anthropic
   (Claude) or any OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, ...).
