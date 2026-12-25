@@ -36,7 +36,7 @@ const PHONE_BESIDE = 1000;
 /** The two confetti cannons on the podium. */
 type Side = 'left' | 'right';
 /** They fire by themselves first: shots per cannon, wait until they have popped in, and time between shots (ms). */
-const SALUTE_SHOTS = 5;
+const SALUTE_SHOTS = 3;
 const SALUTE_DELAY = 1200;
 const SALUTE_GAP = 450;
 
