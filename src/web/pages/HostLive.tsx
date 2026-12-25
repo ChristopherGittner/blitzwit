@@ -35,6 +35,10 @@ const PHONE_BESIDE = 1000;
 
 /** The two confetti cannons on the podium. */
 type Side = 'left' | 'right';
+/** They fire by themselves first: shots per cannon, wait until they have popped in, and time between shots (ms). */
+const SALUTE_SHOTS = 5;
+const SALUTE_DELAY = 1200;
+const SALUTE_GAP = 450;
 
 /** The live host screen. With `tv` (the TV link's secret) it is a read-only copy for a second screen. */
 export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
@@ -993,6 +997,14 @@ function Podium({
       fireRef.current = undefined;
     };
   });
+  // Once everyone stands on the podium, the cannons fire a salute in turn. Host and TV view each run their own.
+  useEffect(() => {
+    if (stage < 3) return;
+    const timers = Array.from({ length: SALUTE_SHOTS * 2 }, (_, i) =>
+      window.setTimeout(() => shoot(i % 2 ? 'right' : 'left'), SALUTE_DELAY + i * SALUTE_GAP),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [stage]);
   // Space and → (also on presenter remotes) fire the cannons in turn.
   useEffect(() => {
     if (tv || stage < 3) return;
