@@ -58,6 +58,7 @@ Example:
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
 const fail = (msg: string) => ({ content: [{ type: 'text' as const, text: msg }], isError: true });
+const SHARING_OFF = 'Sharing quizzes is turned off on this server. Leave out "shared".';
 
 function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: string, assertQuizRoom: (user: User) => void): McpServer {
   const server = new McpServer(
@@ -120,6 +121,7 @@ function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: 
       },
     },
     async (args) => {
+      if (args.shared && !store.sharingEnabled()) return fail(SHARING_OFF);
       try {
         assertQuizRoom(user);
       } catch {
@@ -148,6 +150,7 @@ function buildServer(user: User, store: Store, challenges: Challenges, baseUrl: 
     async ({ id, shared, ...patch }) => {
       const existing = editable(id);
       if (typeof existing === 'string') return fail(existing);
+      if (shared && !store.sharingEnabled()) return fail(SHARING_OFF);
       const merged = Object.fromEntries(Object.entries({ ...existing, ...patch }).filter(([, v]) => v !== undefined));
       const quiz = { ...sanitizeQuiz(merged, existing), ownerId: existing.ownerId, shared: shared ?? existing.shared };
       store.saveQuiz(quiz);

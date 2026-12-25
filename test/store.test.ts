@@ -88,6 +88,30 @@ test('quiz ownership, sharing and user deletion', async () => {
   store.close();
 });
 
+test('turning sharing off hides shared quizzes and keeps the flag', async () => {
+  const store = await mkStore();
+  const admin = store.createUser('admin', 'password1', 'admin');
+  const ann = store.createUser('ann', 'password1', 'host');
+  const ben = store.createUser('ben', 'password1', 'host');
+  const pub = { ...sanitizeQuiz({ title: 'Public' }), ownerId: ann.id, shared: true };
+  store.saveQuiz(pub);
+  assert.equal(store.sharingEnabled(), true);
+
+  store.setSetting('sharing', { enabled: false });
+  assert.deepEqual(store.listQuizzes(ben), []);
+  assert.equal(store.listQuizzes(ann)[0].shared, false);
+  assert.equal(store.listQuizzes(admin).length, 1);
+  const seen = store.getQuiz(pub.id)!;
+  assert.ok(!canView(ben, seen.ownerId, seen.shared));
+
+  // Edits in the meantime don't lose the flag, and new quizzes can't be shared.
+  store.saveQuiz({ ...seen, title: 'Edited' });
+  store.saveQuiz({ ...sanitizeQuiz({ title: 'New' }), ownerId: ann.id, shared: true });
+  store.setSetting('sharing', { enabled: true });
+  assert.deepEqual(store.listQuizzes(ben).map((q) => q.title), ['Edited']);
+  store.close();
+});
+
 test('emails, sign-up states and approval', async () => {
   const store = await mkStore();
   const admin = store.createUser('admin', 'password1', 'admin', 'Ada', { email: 'Ada@Example.com', emailVerified: true });

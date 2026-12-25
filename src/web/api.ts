@@ -34,6 +34,7 @@ import type {
   MusicDefaults,
   User,
   OpenHostingSettings,
+  SharingSettings,
 } from '../shared/types';
 import { ApiError, req, session, type EditableQuiz } from './http';
 import { download, isLocal, localApi } from './local';
@@ -166,6 +167,8 @@ const remote = {
   cleanupStorage: () => req<{ files: number; bytes: number }>('POST', '/api/admin/storage/cleanup'),
   openHosting: () => req<{ settings: OpenHostingSettings; usedBytes: number }>('GET', '/api/admin/open-hosting'),
   saveOpenHosting: (s: OpenHostingSettings) => req<{ settings: OpenHostingSettings; usedBytes: number }>('PUT', '/api/admin/open-hosting', s),
+  sharing: () => req<SharingSettings>('GET', '/api/admin/sharing'),
+  saveSharing: (s: SharingSettings) => req<SharingSettings>('PUT', '/api/admin/sharing', s),
   stopReported: (id: string) => req<void>('POST', `/api/admin/content-reports/${encodeURIComponent(id)}/stop`),
   legal: (page: LegalPage) => req<LegalText>('GET', `/api/play/legal/${page}`),
   legalSettings: () => req<LegalSettings>('GET', '/api/admin/legal'),

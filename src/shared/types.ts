@@ -612,6 +612,11 @@ export const DEFAULT_OPEN_HOSTING: OpenHostingSettings = { enabled: false, gameM
 /** How long the results of an account-less challenge stay on the server after its deadline. */
 export const OPEN_RESULT_DAYS = 7;
 
+/** Whether hosts can share quizzes with all other hosts on the server. */
+export interface SharingSettings {
+  enabled: boolean;
+}
+
 /** Admin limits for hosts (admins are not limited). 0 = unlimited. */
 export interface LimitSettings {
   quotaMb: number;
@@ -720,6 +725,8 @@ export interface AppConfig {
   legal?: LegalPage[];
   /** Set when people can create and host quizzes without an account. */
   open?: Pick<OpenHostingSettings, 'gameMb' | 'challengeDays'>;
+  /** Hosts can share quizzes with each other. */
+  sharing: boolean;
 }
 
 export type LegalPage = 'imprint' | 'privacy' | 'terms';

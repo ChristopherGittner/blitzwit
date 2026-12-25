@@ -35,6 +35,7 @@ browser, so there are no audio files and no third-party audio licenses.
   upload soundtracks and set the default music for the lobby, the questions and the podium.
 - **Accounts**: admins and hosts, each with their own library. Share quizzes with all hosts;
   others can host or duplicate a shared quiz, only the owner (or an admin) can edit it.
+  Admins can turn sharing off.
 - **Hosting without an account** (off by default): anyone can create and host quizzes. The quizzes
   stay on the presenter's computer, in a folder or in the browser; the server only keeps a copy
   during a game or challenge.
@@ -170,6 +171,8 @@ Everything here is under **⚙️ Settings** (admins only), stored in the databa
   the confirmation link is clicked. Optionally limited to email domains.
 - **Admin approval** (off by default): new self-registered and SSO-created accounts wait until
   an admin approves them on the Users page. Admins with a confirmed email get notified.
+- **Sharing quizzes** (on by default): when off, hosts only see their own quizzes and can't share
+  them. Admins still see all quizzes. Shared quizzes are shared again once it is back on.
 - **AI quiz generator** (off by default): pick Anthropic (Claude, default model
   `claude-opus-5-5`) or an OpenAI-compatible endpoint (base URL ending in `/v1`, e.g.
   `http://ollama:11434/v1`), a model and an API key. The key is stored on the server and never

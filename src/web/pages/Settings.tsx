@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoKind, type SsoProvider } from '../../shared/types';
+import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type SharingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoKind, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { formatBytes, LangSwitch, Logo, SsoIcon, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
@@ -298,6 +298,7 @@ export function Settings() {
       <ContentReports />
       <LegalSection />
       <OpenHostingSection />
+      <SharingSection />
       <LimitsSection />
       <AiSection />
       <Soundtracks />
@@ -437,6 +438,49 @@ function OpenHostingSection() {
       {num('challengeDays', 0, 90)}
       <p className="muted small">{t('open.hint')}</p>
       <p className="small">{t('open.used', { used: formatBytes(used) })}</p>
+      <button className="btn btn-primary" onClick={() => void save()}>
+        {t('common.save')}
+      </button>
+      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
+    </section>
+  );
+}
+
+/** Lets the admin turn off sharing quizzes between hosts. */
+function SharingSection() {
+  const { t } = useI18n();
+  const [s, setS] = useState<SharingSettings>();
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    api.sharing().then(setS).catch((e) => setMsg((e as Error).message));
+  }, []);
+  if (!s) return null;
+  const save = async () => {
+    setMsg('');
+    try {
+      setS(await api.saveSharing(s));
+      setMsg('settings.saved');
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  return (
+    <section className="card stack left settings-section sharing-section">
+      <h3>🤝 {t('sharing.title')}</h3>
+      <p className="muted">{t('sharing.intro')}</p>
+      <label className="switch-row">
+        <input
+          type="checkbox"
+          checked={s.enabled}
+          onChange={(e) => {
+            setS({ enabled: e.target.checked });
+            setMsg('');
+          }}
+        />
+        <span className="switch" />
+        {t('sharing.enabled')}
+      </label>
+      <p className="muted small">{t('sharing.hint')}</p>
       <button className="btn btn-primary" onClick={() => void save()}>
         {t('common.save')}
       </button>

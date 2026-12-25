@@ -25,6 +25,7 @@ export function Library() {
   const [filter, setFilter] = useState<'all' | 'mine' | 'shared'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
   const [aiReady, setAiReady] = useState(false);
+  const [sharing, setSharing] = useState(true);
   const [usage, setUsage] = useState<StorageUsage>();
   useEffect(() => {
     void api.storage().then(setUsage).catch(() => undefined);
@@ -35,6 +36,7 @@ export function Library() {
       .config()
       .then((c) => {
         setAiReady(!!c.ai && !user.local);
+        setSharing(c.sharing);
         setChallengeDays(user.local ? c.open?.challengeDays ?? 0 : undefined);
       })
       .catch(() => undefined);
@@ -157,8 +159,9 @@ export function Library() {
       </div>
       {generating && <GenerateDialog onClose={() => setGenerating(false)} />}
       {user.local && <LocalStoragePanel unsaved={quizzes?.filter((q) => !q.backedUp).length ?? 0} onChange={load} />}
-      {!user.local && <div className="seg" role="tablist">
-        {(['all', 'mine', 'shared'] as const).map((f) => (
+      {/* Without sharing, only admins see quizzes of others. */}
+      {!user.local && (sharing || user.role === 'admin') && <div className="seg" role="tablist">
+        {(sharing ? (['all', 'mine', 'shared'] as const) : (['all', 'mine'] as const)).map((f) => (
           <button key={f} role="tab" aria-selected={filter === f} className={`seg-btn ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
             {t(`lib.filter.${f}`)}
           </button>
@@ -205,7 +208,7 @@ export function Library() {
                 <button className="btn" title={t('lib.export')} onClick={() => exportQuiz(q.id)}>
                   <ToolIcon name="download" />
                 </button>
-                {q.mine && !user.local && (
+                {q.mine && !user.local && sharing && (
                   <button className={`btn ${q.shared ? 'on' : ''}`} title={t(q.shared ? 'lib.unshare' : 'lib.share')} onClick={() => toggleShare(q)}>
                     <ToolIcon name="share" />
                   </button>

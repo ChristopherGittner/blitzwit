@@ -119,6 +119,7 @@ export const openHostingSchema = z.object({
   gamesPerHour: z.number().int().min(1).max(10_000),
   challengeDays: z.number().int().min(0).max(90),
 });
+export const sharingSchema = z.object({ enabled: z.boolean() });
 export const bankTagsSchema = z.object({ tags: z.array(s(40)).max(10) });
 
 export const quizSchema = z.object({

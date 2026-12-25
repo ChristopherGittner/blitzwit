@@ -235,7 +235,7 @@ app.use((_req, res, next) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready(), legal: legalPagesWithText() };
+  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready(), legal: legalPagesWithText(), sharing: store.sharingEnabled() };
   const open = openSettings();
   if (open.enabled) cfg.open = { gameMb: open.gameMb, challengeDays: open.challengeDays };
   res.json(cfg);
@@ -452,7 +452,7 @@ api.post(
   V.body(V.quizSchema),
   wrap((req, res) => {
     assertQuizRoom(req.user);
-    const quiz = { ...sanitizeQuiz(req.body), ownerId: req.user.id, shared: req.body?.shared === true };
+    const quiz = { ...sanitizeQuiz(req.body), ownerId: req.user.id, shared: store.sharingEnabled() && req.body?.shared === true };
     store.saveQuiz(quiz);
     res.status(201).json(quiz);
   }),
@@ -467,7 +467,7 @@ api.put(
     const quiz = {
       ...sanitizeQuiz(req.body, existing),
       ownerId: existing.ownerId,
-      shared: typeof req.body?.shared === 'boolean' ? req.body.shared : existing.shared,
+      shared: store.sharingEnabled() && (typeof req.body?.shared === 'boolean' ? req.body.shared : existing.shared),
     };
     store.saveQuiz(quiz);
     res.json(quiz);
@@ -911,6 +911,11 @@ api.get('/admin/open-hosting', requireAdmin, wrap((_req, res) => res.json({ sett
 api.put('/admin/open-hosting', requireAdmin, V.body(V.openHostingSchema), wrap((req, res) => {
   store.setSetting('openHosting', req.body);
   res.json({ settings: openSettings(), usedBytes: openFiles.usedBytes() });
+}));
+api.get('/admin/sharing', requireAdmin, wrap((_req, res) => res.json({ enabled: store.sharingEnabled() })));
+api.put('/admin/sharing', requireAdmin, V.body(V.sharingSchema), wrap((req, res) => {
+  store.setSetting('sharing', req.body);
+  res.json({ enabled: store.sharingEnabled() });
 }));
 api.get(
   '/admin/storage',

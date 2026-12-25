@@ -635,13 +635,19 @@ export class Store {
     return { userId: r.user_id, email: r.email };
   }
 
+  /** Admin switch, on by default. While it is off, every quiz reads as not shared. */
+  sharingEnabled(): boolean {
+    return this.getSetting<{ enabled: boolean }>('sharing')?.enabled ?? true;
+  }
+
   listQuizzes(user: User): QuizSummary[] {
+    const sharing = this.sharingEnabled();
     const rows = this.db
       .prepare(
         `SELECT q.data, q.owner_id, q.shared, u.display_name AS owner_name FROM quizzes q LEFT JOIN users u ON u.id = q.owner_id
-         WHERE q.owner_id = ? OR q.shared = 1 OR ? = 'admin' ORDER BY q.updated_at DESC`,
+         WHERE q.owner_id = ? OR (q.shared = 1 AND ? = 1) OR ? = 'admin' ORDER BY q.updated_at DESC`,
       )
-      .all(user.id, user.role) as { data: string; owner_id: string | null; shared: number; owner_name: string | null }[];
+      .all(user.id, sharing ? 1 : 0, user.role) as { data: string; owner_id: string | null; shared: number; owner_name: string | null }[];
     return rows.map((r) => {
       const q = JSON.parse(r.data) as Quiz;
       return {
@@ -654,7 +660,7 @@ export class Store {
         updatedAt: q.updatedAt,
         ownerName: r.owner_name ?? '–',
         mine: r.owner_id === user.id,
-        shared: !!r.shared,
+        shared: sharing && !!r.shared,
       };
     });
   }
@@ -664,18 +670,20 @@ export class Store {
       | { data: string; owner_id: string | null; shared: number }
       | undefined;
     if (!r) return undefined;
-    return { ...(JSON.parse(r.data) as Quiz), ownerId: r.owner_id ?? undefined, shared: !!r.shared };
+    return { ...(JSON.parse(r.data) as Quiz), ownerId: r.owner_id ?? undefined, shared: !!r.shared && this.sharingEnabled() };
   }
 
+  /** While sharing is off, the stored flag stays as it is, so it is back when sharing is turned on again. */
   saveQuiz(quiz: Quiz): void {
     const { ownerId, shared, ...doc } = quiz;
+    const sharing = this.sharingEnabled();
     this.db
       .prepare(
         `INSERT INTO quizzes (id, owner_id, title, shared, updated_at, data) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET title = excluded.title, shared = excluded.shared,
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, shared = ${sharing ? 'excluded.shared' : 'quizzes.shared'},
            updated_at = excluded.updated_at, data = excluded.data`,
       )
-      .run(quiz.id, ownerId ?? null, quiz.title, shared ? 1 : 0, quiz.updatedAt, JSON.stringify(doc));
+      .run(quiz.id, ownerId ?? null, quiz.title, sharing && shared ? 1 : 0, quiz.updatedAt, JSON.stringify(doc));
   }
 
   deleteQuiz(id: string): void {
