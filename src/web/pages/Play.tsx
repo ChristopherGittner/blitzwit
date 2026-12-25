@@ -312,26 +312,29 @@ export function PlayerPhase({
       );
     case 'podium':
       return (
-        <div className="stack center pop-in">
+        <>
+          {/* Outside the animated box: its transform would shift the canvas. */}
           <Confetti active={view.rank <= 3 || view.teamRank === 1} />
-          <p>{t('play.final')}</p>
-          <div className={`rank-badge big medal-${Math.min(view.rank, 4)}`}>
-            {view.rank <= 3 ? ['🥇', '🥈', '🥉'][view.rank - 1] : `#${view.rank}`}
-          </div>
-          <h2>
-            {view.score.toLocaleString()} {t('common.points')}
-          </h2>
-          {view.teamRank && <p>{t('play.teamPlace', { rank: view.teamRank })}</p>}
-          {view.badges && view.badges.length > 0 && (
-            <div className="badge-list">
-              {view.badges.map((b) => (
-                <span key={b} className="badge-chip bounce">
-                  {BADGE_ICONS[b]} {t(`badge.${b}`)}
-                </span>
-              ))}
+          <div className="stack center pop-in">
+            <p>{t('play.final')}</p>
+            <div className={`rank-badge big medal-${Math.min(view.rank, 4)}`}>
+              {view.rank <= 3 ? ['🥇', '🥈', '🥉'][view.rank - 1] : `#${view.rank}`}
             </div>
-          )}
-        </div>
+            <h2>
+              {view.score.toLocaleString()} {t('common.points')}
+            </h2>
+            {view.teamRank && <p>{t('play.teamPlace', { rank: view.teamRank })}</p>}
+            {view.badges && view.badges.length > 0 && (
+              <div className="badge-list">
+                {view.badges.map((b) => (
+                  <span key={b} className="badge-chip bounce">
+                    {BADGE_ICONS[b]} {t(`badge.${b}`)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       );
   }
 }

@@ -60,6 +60,7 @@ const nl: Dict = {
   'host.podium': 'Podium',
   'host.endGame': 'Spel beëindigen',
   'host.close': 'Spel sluiten',
+  'host.moreConfetti': 'Meer confetti!',
   'host.getReady': 'Maak je klaar!',
   'host.correctAnswer': 'Juiste antwoord',
   'host.correctOrder': 'Juiste volgorde',

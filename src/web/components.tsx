@@ -7,7 +7,7 @@ import {
   type ThemeId,
 } from "../shared/types";
 import { youtubeId } from "../shared/quiz";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { publicBaseUrl } from "./api";
@@ -300,41 +300,77 @@ export function Countdown({
   );
 }
 
-/** Lightweight canvas confetti. */
-export function Confetti({ active }: { active: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (!active) return;
-    const canvas = ref.current!;
+/** Lets a parent shoot extra confetti: from (x, y) in window pixels, up and to the right (1) or to the left (-1). */
+export interface ConfettiHandle {
+  shoot: (x: number, y: number, dir: 1 | -1) => void;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Falling speed it settles at. */
+  fall: number;
+  /** Seconds until it appears. */
+  delay: number;
+  r: number;
+  vr: number;
+  w: number;
+  h: number;
+  color: string;
+}
+
+const RAIN_SECONDS = 3;
+/** Someone will hammer the cannons: past this, new confetti waits until old pieces have landed. */
+const MAX_PARTICLES = 2000;
+
+function particle(p: Pick<Particle, "x" | "y" | "vx" | "delay"> & { vy?: number }): Particle {
+  const fall = 170 + Math.random() * 190;
+  return {
+    vy: fall,
+    ...p,
+    fall,
+    r: Math.random() * Math.PI,
+    vr: (Math.random() - 0.5) * 12,
+    w: 6 + Math.random() * 8,
+    h: 4 + Math.random() * 6,
+    color: TILE_COLORS[Math.floor(Math.random() * TILE_COLORS.length)],
+  };
+}
+
+/** Lightweight canvas confetti. Rains for a few seconds once `active` turns true; `ref` can shoot more. */
+export function Confetti({ active, ref }: { active: boolean; ref?: Ref<ConfettiHandle> }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const parts = useRef<Particle[]>([]);
+  const raf = useRef(0);
+  /** The virtual phone renders into a frame, which has its own size. */
+  const win = () => canvasRef.current?.ownerDocument.defaultView ?? window;
+
+  const add = (list: Particle[]) => {
+    parts.current.push(...list.slice(0, Math.max(0, MAX_PARTICLES - parts.current.length)));
+    if (raf.current) return;
+    const canvas = canvasRef.current!;
     const ctx = canvas.getContext("2d")!;
-    let raf = 0;
-    const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-    };
-    resize();
-    window.addEventListener("resize", resize);
-    const parts = Array.from({ length: 220 }, () => ({
-      x: Math.random() * canvas.width,
-      y: -Math.random() * canvas.height,
-      vx: (Math.random() - 0.5) * 2,
-      vy: 2 + Math.random() * 3,
-      r: Math.random() * Math.PI,
-      vr: (Math.random() - 0.5) * 0.2,
-      w: 6 + Math.random() * 8,
-      h: 4 + Math.random() * 6,
-      color: TILE_COLORS[Math.floor(Math.random() * TILE_COLORS.length)],
-    }));
-    const loop = () => {
+    let last = performance.now();
+    const loop = (now: number) => {
+      // Real time, so it looks the same on 60 and 144 Hz screens. Capped for tabs that were in the background.
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      if (canvas.width !== win().innerWidth) canvas.width = win().innerWidth;
+      if (canvas.height !== win().innerHeight) canvas.height = win().innerHeight;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const p of parts) {
-        p.x += p.vx + Math.sin(p.y / 40);
-        p.y += p.vy;
-        p.r += p.vr;
-        if (p.y > canvas.height + 20) {
-          p.y = -20;
-          p.x = Math.random() * canvas.width;
+      const drag = 1 - Math.exp(-1.5 * dt);
+      for (const p of parts.current) {
+        if (p.delay > 0) {
+          p.delay -= dt;
+          continue;
         }
+        p.vx -= p.vx * drag;
+        p.vy += (p.fall - p.vy) * drag;
+        p.x += (p.vx + Math.sin(p.y / 40) * 50) * dt;
+        p.y += p.vy * dt;
+        p.r += p.vr * dt;
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.r);
@@ -342,16 +378,56 @@ export function Confetti({ active }: { active: boolean }) {
         ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
         ctx.restore();
       }
-      raf = requestAnimationFrame(loop);
+      parts.current = parts.current.filter((p) => p.y < canvas.height + 20);
+      raf.current = parts.current.length ? requestAnimationFrame(loop) : 0;
     };
-    loop();
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
-    };
+    raf.current = requestAnimationFrame(loop);
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    add(
+      Array.from({ length: 320 }, () =>
+        particle({
+          x: Math.random() * win().innerWidth,
+          y: -20,
+          vx: (Math.random() - 0.5) * 120,
+          delay: Math.random() * RAIN_SECONDS,
+        }),
+      ),
+    );
   }, [active]);
-  if (!active) return null;
-  return <canvas ref={ref} className="confetti" />;
+
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+      parts.current = [];
+    },
+    [],
+  );
+
+  useImperativeHandle(ref, () => ({
+    shoot: (x, y, dir) => {
+      // Narrow windows get a steeper shot, so it doesn't fly out at the side.
+      const narrow = Math.min(1, win().innerWidth / 1100);
+      add(
+        Array.from({ length: 130 }, () => {
+          const angle = ((62 + (Math.random() - 0.5) * 34) * Math.PI) / 180;
+          const speed = win().innerHeight * (0.7 + Math.random() * 1.6);
+          return particle({
+            x,
+            y,
+            vx: Math.cos(angle) * speed * dir * narrow,
+            vy: -Math.sin(angle) * speed,
+            delay: Math.random() * 0.06,
+          });
+        }),
+      );
+    },
+  }));
+
+  return <canvas ref={canvasRef} className="confetti" />;
 }
 
 export function Modal({

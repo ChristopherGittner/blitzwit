@@ -59,7 +59,8 @@ browser, so there are no audio files and no third-party audio licenses.
 - **Nine languages**: English, German, Spanish, French, Italian, Portuguese (Brazil), Dutch, Polish
   and Turkish. Blitzwit follows the browser until someone picks a language in the dialog.
 - **Playful UI**: animated backdrop, pop-in animations, countdown ring, animated answer bars,
-  leaderboard slide-ins, drumroll + fanfare podium with confetti, phone vibration on results.
+  leaderboard slide-ins, drumroll + fanfare podium with confetti and
+  confetti cannons to fire, phone vibration on results.
 
 All music and sound effects are synthesized in the browser, so there are no audio files.
 See [ROADMAP.md](ROADMAP.md) for what's next.

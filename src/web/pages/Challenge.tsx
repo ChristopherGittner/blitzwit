@@ -148,8 +148,8 @@ export function ChallengePlay({ id }: { id: string }) {
       <div className="player">
         {header}
         <main className="player-main">
+          <Confetti active={(step.rank ?? 99) <= 3} />
           <div className="stack center pop-in">
-            <Confetti active={(step.rank ?? 99) <= 3} />
             <h1 className="wobble">{t('play.done')}</h1>
             <div className="rank-badge big">#{step.rank}</div>
             <p>

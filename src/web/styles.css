@@ -790,6 +790,24 @@ input[type='range'] { width: 100%; accent-color: var(--sun); height: 40px; }
 .place-2 .podium-block { height: 170px; background: #dfe6f0; animation-delay: 0.1s; }
 .place-3 .podium-block { height: 120px; background: #f2a65a; animation-delay: 0.2s; }
 .runner-ups { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.podium-foot { display: flex; align-items: center; justify-content: center; gap: 12px clamp(16px, 6vw, 90px); min-height: 150px; }
+.cannon { display: flex; flex-direction: column; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; animation: popIn 0.45s 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.cannon:disabled { cursor: default; }
+.cannon svg { width: 120px; height: 120px; overflow: visible; transition: transform 0.15s; }
+.cannon.right svg { transform: scaleX(-1); }
+.cannon.left:hover:enabled svg { transform: scale(1.08); }
+.cannon.right:hover:enabled svg { transform: scale(-1.08, 1.08); }
+.cannon-label { padding: 4px 14px; border: 3px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); font-weight: 600; }
+.cannon .recoil { animation: recoil 0.4s ease-out; }
+@keyframes recoil {
+  0% { transform: none; }
+  20% { transform: translate(-9px, 17px); }
+  100% { transform: none; }
+}
+@media (max-width: 700px) {
+  .podium-foot { flex-wrap: wrap; }
+  .podium-foot > .row { order: 1; width: 100%; justify-content: center; }
+}
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
 
 /* ---------- reports ---------- */
@@ -1139,8 +1157,9 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .host.tv .end-btn,
 .host.tv .answer-peek,
 .host.tv .buzz-card .row,
-.host.tv .podium-screen > .row,
+.host.tv .podium-foot > .row,
 .host.tv .kick-hint { display: none !important; }
+.host.tv .podium-foot { gap: 30vw; }
 .host.tv .player-chip { pointer-events: none; }
 
 /* ---------- question bank ---------- */

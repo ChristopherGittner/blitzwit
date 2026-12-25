@@ -59,6 +59,7 @@ const en = {
   'host.podium': 'Podium',
   'host.endGame': 'End game',
   'host.close': 'Close game',
+  'host.moreConfetti': 'More confetti!',
   'host.getReady': 'Get ready!',
   'host.correctAnswer': 'Correct answer',
   'host.correctOrder': 'Correct order',

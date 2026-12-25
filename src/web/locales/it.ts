@@ -60,6 +60,7 @@ const it: Dict = {
   'host.podium': 'Podio',
   'host.endGame': 'Termina il gioco',
   'host.close': 'Chiudi il gioco',
+  'host.moreConfetti': 'Più coriandoli!',
   'host.getReady': 'Preparatevi!',
   'host.correctAnswer': 'Risposta corretta',
   'host.correctOrder': 'Ordine corretto',

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { Socket } from 'socket.io-client';
 import { customMusicId, isScored, type HostView, type LeaderEntry, type PublicQuestion, type Report, type RevealData, type TeamEntry } from '../../shared/types';
 import { api, connect, emitAck, publicBaseUrl } from '../api';
@@ -6,6 +6,7 @@ import { audio, type Track } from '../audio';
 import {
   choiceLabel,
   Confetti,
+  type ConfettiHandle,
   Countdown,
   LangSwitch,
   Logo,
@@ -32,10 +33,14 @@ import { BADGE_ICONS, formatNum, PlayerScreen } from './Play';
 /** Wider than this, the virtual phone fits beside the host screen (same value in styles.css). */
 const PHONE_BESIDE = 1000;
 
+/** The two confetti cannons on the podium. */
+type Side = 'left' | 'right';
+
 /** The live host screen. With `tv` (the TV link's secret) it is a read-only copy for a second screen. */
 export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
   const { t } = useI18n();
   const socketRef = useRef<Socket | undefined>(undefined);
+  const fireRef = useRef<((side: Side) => void) | undefined>(undefined);
   const [view, setView] = useState<HostView>();
   const [lost, setLost] = useState(false);
   const [error, setError] = useState('');
@@ -61,6 +66,7 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
     // Hosted without an account: the server doesn't keep the results, this browser does.
     s.on('host:report', (r: Report) => void saveLocalReport(r).catch(() => setError('local.reportFailed')));
     s.on('tv:closed', () => setLost(true));
+    s.on('tv:confetti', ({ side }: { side: Side }) => fireRef.current?.(side));
     return () => {
       s.disconnect();
       audio.play(null);
@@ -134,11 +140,12 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
   // Space / Enter / → advance the game.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!view || tv || (e.target as HTMLElement).tagName === 'INPUT') return;
+      // The podium has its own keys, for the cannons.
+      if (!view || tv || view.phase === 'podium' || (e.target as HTMLElement).tagName === 'INPUT') return;
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') {
         e.preventDefault();
         if (view.phase === 'lobby') void start();
-        else if (view.phase !== 'podium') emit('host:next');
+        else emit('host:next');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -228,6 +235,9 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
       {view.phase === 'podium' && (
         <Podium
           view={view}
+          tv={!!tv}
+          fireRef={fireRef}
+          onFire={(side) => emit('host:confetti', { side })}
           onClose={() => {
             if (tv) return;
             emit('host:close');
@@ -912,7 +922,45 @@ function Scoreboard({ entries, teams, onNext }: { entries: LeaderEntry[]; teams?
   );
 }
 
-function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
+/** A confetti cannon to press. It is drawn pointing up and to the right; the right one is mirrored. */
+function Cannon({ side, shots, disabled, onFire, ref }: { side: Side; shots: number; disabled: boolean; onFire: () => void; ref: RefObject<SVGSVGElement | null> }) {
+  const { t } = useI18n();
+  return (
+    <button className={`cannon ${side}`} onClick={onFire} disabled={disabled}>
+      <svg ref={ref} viewBox="0 0 120 120" aria-hidden="true">
+        {/* A new key restarts the recoil on every shot. */}
+        <g key={shots} className={shots > 0 ? 'recoil' : undefined} stroke="var(--ink)" strokeWidth="5" strokeLinejoin="round">
+          <g transform="rotate(-62 46 82)">
+            <path d="M34 62h64v40H34a20 20 0 0 1 0-40z" fill="var(--sun)" />
+            <path d="M58 62h12v40H58z" fill={TILE_COLORS[0]} />
+            <rect x="94" y="56" width="14" height="52" rx="5" fill={TILE_COLORS[1]} />
+          </g>
+        </g>
+        <g stroke="var(--ink)" strokeWidth="5">
+          <circle cx="46" cy="92" r="22" fill="#fff" />
+          <path d="M46 70v44M24 92h44" />
+          <circle cx="46" cy="92" r="5" fill="var(--ink)" />
+        </g>
+      </svg>
+      {!disabled && <span className="cannon-label">{t('host.moreConfetti')}</span>}
+    </button>
+  );
+}
+
+function Podium({
+  view,
+  tv,
+  fireRef,
+  onFire,
+  onClose,
+}: {
+  view: HostView;
+  tv: boolean;
+  /** Set while the podium shows: fires a cannon from outside (the TV view follows the host). */
+  fireRef: RefObject<((side: Side) => void) | undefined>;
+  onFire: (side: Side) => void;
+  onClose: () => void;
+}) {
   const { t } = useI18n();
   const teamMode = !!view.teams;
   const top = teamMode
@@ -923,10 +971,46 @@ function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
     const timers = [1200, 2200, 3300].map((ms, i) => window.setTimeout(() => setStage(i + 1), ms));
     return () => timers.forEach(clearTimeout);
   }, []);
+  const confetti = useRef<ConfettiHandle>(null);
+  const cannons = { left: useRef<SVGSVGElement>(null), right: useRef<SVGSVGElement>(null) };
+  const [shots, setShots] = useState({ left: 0, right: 0 });
+  const shoot = (side: Side) => {
+    const box = cannons[side].current?.getBoundingClientRect();
+    if (!box) return;
+    // The muzzle in the drawing (74, 29 of 120), mirrored for the right cannon.
+    const x = side === 'left' ? 74 / 120 : 46 / 120;
+    confetti.current?.shoot(box.left + box.width * x, box.top + (box.height * 29) / 120, side === 'left' ? 1 : -1);
+    setShots((s) => ({ ...s, [side]: s[side] + 1 }));
+    audio.sfx('cannon');
+  };
+  const fire = (side: Side) => {
+    onFire(side); // also unlocks the sound after a page reload
+    shoot(side);
+  };
+  useEffect(() => {
+    fireRef.current = shoot;
+    return () => {
+      fireRef.current = undefined;
+    };
+  });
+  // Space and → (also on presenter remotes) fire the cannons in turn.
+  useEffect(() => {
+    if (tv || stage < 3) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || (e.key !== ' ' && e.key !== 'ArrowRight')) return;
+      if (e.key === ' ' && (e.target as HTMLElement).closest('button, a, input, select')) return; // presses that control instead
+      e.preventDefault();
+      fire(shots.left > shots.right ? 'right' : 'left');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  const cannon = (side: Side) =>
+    stage >= 3 && <Cannon side={side} shots={shots[side]} disabled={tv} onFire={() => fire(side)} ref={cannons[side]} />;
   const order = [1, 0, 2]; // silver, gold, bronze columns
   return (
     <div className="podium-screen stack center">
-      <Confetti active={stage >= 3} />
+      <Confetti active={stage >= 3} ref={confetti} />
       <h1 className="wobble">{teamMode ? t('host.teamPodium') : t('host.podium')}</h1>
       <div className="podium">
         {order.map((idx) => {
@@ -964,15 +1048,19 @@ function Podium({ view, onClose }: { view: HostView; onClose: () => void }) {
           ))}
         </div>
       )}
-      <div className="row">
-        {view.reportId && (
-          <a className="btn" href={`#/reports/${view.reportId}`} target="_blank" rel="noreferrer">
-            📊 {t('host.report')}
-          </a>
-        )}
-        <button className="btn btn-primary" onClick={onClose}>
-          {t('host.close')}
-        </button>
+      <div className="podium-foot">
+        {cannon('left')}
+        <div className="row">
+          {view.reportId && (
+            <a className="btn" href={`#/reports/${view.reportId}`} target="_blank" rel="noreferrer">
+              📊 {t('host.report')}
+            </a>
+          )}
+          <button className="btn btn-primary" onClick={onClose}>
+            {t('host.close')}
+          </button>
+        </div>
+        {cannon('right')}
       </div>
     </div>
   );

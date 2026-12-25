@@ -273,6 +273,7 @@ export const socketSchemas = {
   hostResume: z.object({ pin, hostToken: s(100) }),
   hostKick: z.object({ playerId: s(64) }),
   hostLock: z.object({ locked: z.boolean() }),
+  hostConfetti: z.object({ side: z.enum(['left', 'right']) }),
   pinCheck: z.object({ pin: s(10) }),
   playerJoin: z.object({ pin: s(10), name: s(40).optional(), token: s(100).optional(), avatar: s(16).optional(), team: z.number().int().min(-1).max(8).optional() }),
   playerAnswer: z.object({

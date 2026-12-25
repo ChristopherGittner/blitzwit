@@ -60,6 +60,7 @@ const tr: Dict = {
   'host.podium': 'Kürsü',
   'host.endGame': 'Oyunu bitir',
   'host.close': 'Oyunu kapat',
+  'host.moreConfetti': 'Daha fazla konfeti!',
   'host.getReady': 'Hazır olun!',
   'host.correctAnswer': 'Doğru cevap',
   'host.correctOrder': 'Doğru sıra',

@@ -1297,6 +1297,12 @@ io.on('connection', (socket: Socket) => {
     const p = V.parsePayload(V.socketSchemas.hostLock, payload);
     if (p) hostGame()?.setLocked(p.locked);
   });
+  // The confetti cannons on the podium: the TV view fires along.
+  socket.on('host:confetti', (payload: unknown) => {
+    const p = V.parsePayload(V.socketSchemas.hostConfetti, payload);
+    const game = hostGame();
+    if (p && game?.phase === 'podium') io.to(`tv:${game.pin}`).volatile.emit('tv:confetti', p);
+  });
   socket.on('host:close', () => {
     const g = hostGame();
     if (g) endGame(g.pin);
