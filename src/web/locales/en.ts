@@ -738,6 +738,11 @@ const en = {
   'mcp.file': 'Add this to the file {file}:',
   'mcp.other': 'Other apps',
   'mcp.otherHint': 'Most apps accept this format in their MCP settings:',
+  'test.start': "Test with bots",
+  'test.hint': "Test game: 10 bots play along, so you can try the quiz on your own. Results are not saved.",
+  'test.game': "Test game",
+  'test.phone': "Virtual phone",
+  'test.lobbyHint': "10 bots are joining. Play along yourself: use the virtual phone, or scan the code with your own.",
   'lang.choose': "Choose your language",
   'lang.auto': "Same as browser",
 };

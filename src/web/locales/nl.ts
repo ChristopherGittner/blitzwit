@@ -739,6 +739,11 @@ const nl: Dict = {
   'mcp.file': 'Voeg dit toe aan het bestand {file}:',
   'mcp.other': 'Andere apps',
   'mcp.otherHint': 'De meeste apps accepteren deze indeling in hun MCP-instellingen:',
+  'test.start': "Testen met bots",
+  'test.hint': "Testspel: 10 bots spelen mee, zodat je de quiz in je eentje kunt uitproberen. Resultaten worden niet opgeslagen.",
+  'test.game': "Testspel",
+  'test.phone': "Virtuele telefoon",
+  'test.lobbyHint': "Er komen 10 bots bij. Speel zelf mee: gebruik de virtuele telefoon of scan de code met je eigen telefoon.",
   'lang.choose': 'Kies je taal',
   'lang.auto': 'Zoals in de browser',
 };

@@ -261,7 +261,7 @@ function savedOptions(): GameOptions {
 }
 
 function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [opts, setOpts] = useState<GameOptions>(savedOptions);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -287,18 +287,19 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
 
   const { user } = useUser();
   const [sent, setSent] = useState<number>();
-  const start = async () => {
+  const start = async (test: boolean) => {
     preview.stop();
     setBusy(true);
     setError('');
     localStorage.setItem('bw.hostOptions', JSON.stringify({ ...opts, v: 2 }));
     const s = connect(true);
     type Created = { ok: true; pin: string; hostToken: string } | { ok: false; error: string };
+    const game = { options: opts, test, lang };
     let res: Created;
     try {
       res = user.local
-        ? await emitAck<Created>(s, 'host:createOpen', { ...(await sendCopy(quiz.id, setSent)), options: opts })
-        : await emitAck<Created>(s, 'host:create', { quizId: quiz.id, options: opts });
+        ? await emitAck<Created>(s, 'host:createOpen', { ...(await sendCopy(quiz.id, setSent)), ...game })
+        : await emitAck<Created>(s, 'host:create', { quizId: quiz.id, ...game });
     } catch (e) {
       res = { ok: false, error: (e as Error).message };
     }
@@ -364,11 +365,15 @@ function HostOptions({ quiz, onClose }: { quiz: QuizSummary; onClose: () => void
           })}
       </div>
       {error && <p className="error">{t(error)}</p>}
-      <div className="row end">
+      <p className="muted small">🤖 {t('test.hint')}</p>
+      <div className="row end wrap">
         <button className="btn" onClick={onClose}>
           {t('common.cancel')}
         </button>
-        <button className="btn btn-primary" disabled={busy} onClick={start}>
+        <button className="btn" disabled={busy} onClick={() => start(true)}>
+          🤖 {t('test.start')}
+        </button>
+        <button className="btn btn-primary" disabled={busy} onClick={() => start(false)}>
           ▶ {sent === undefined ? t('host.start') : t('local.sending', { n: Math.round(sent * 100) })}
         </button>
       </div>

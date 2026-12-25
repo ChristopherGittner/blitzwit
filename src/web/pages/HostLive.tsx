@@ -26,7 +26,11 @@ import { useI18n } from '../i18n';
 import { saveLocalReport } from '../local';
 import { go } from '../App';
 import { LegalFooter } from './Legal';
-import { BADGE_ICONS, formatNum } from './Play';
+import { DeviceFrame } from '../help/DeviceFrame';
+import { BADGE_ICONS, formatNum, PlayerScreen } from './Play';
+
+/** Wider than this, the virtual phone fits beside the host screen (same value in styles.css). */
+const PHONE_BESIDE = 1000;
 
 /** The live host screen. With `tv` (the TV link's secret) it is a read-only copy for a second screen. */
 export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
@@ -35,6 +39,8 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
   const [view, setView] = useState<HostView>();
   const [lost, setLost] = useState(false);
   const [error, setError] = useState('');
+  /** Test games: the player screen next to the host screen. On small screens it would cover everything, so it starts closed. */
+  const [phone, setPhone] = useState(() => window.innerWidth > PHONE_BESIDE);
   useTheme(view?.theme);
 
   useEffect(() => {
@@ -161,9 +167,10 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
     else void document.documentElement.requestFullscreen?.();
   };
   const next = () => emit('host:next');
+  const showPhone = !!view.test && !tv && phone;
 
   return (
-    <div className={`host phase-${view.phase} ${tv ? 'tv' : ''}`}>
+    <div className={`host phase-${view.phase} ${tv ? 'tv' : ''} ${showPhone ? 'with-phone' : ''}`}>
       <header className="host-bar">
         <Logo size={34} />
         {view.phase !== 'lobby' && (
@@ -176,7 +183,13 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
             🛡️ {view.alive} {t('host.alive')}
           </span>
         )}
+        {view.test && <span className="pill">🤖 {t('test.game')}</span>}
         <div className="row">
+          {!tv && view.test && (
+            <button className={`btn small ${phone ? 'on' : ''}`} aria-pressed={phone} onClick={() => setPhone(!phone)}>
+              📱 {t('test.phone')}
+            </button>
+          )}
           {!tv && view.tvToken && (
             <a className="btn small" href={`#/tv/${view.pin}?k=${view.tvToken}`} target="_blank" rel="noopener" title={t('host.tvHint')}>
               📺 {t('host.tv')}
@@ -223,6 +236,16 @@ export function HostLive({ pin, tv }: { pin: string; tv?: string }) {
         />
       )}
       {!tv && view.phase === 'lobby' && <LegalFooter />}
+      {showPhone && (
+        <aside className="virtual-phone">
+          <button className="icon-btn" title={t('common.close')} aria-label={t('common.close')} onClick={() => setPhone(false)}>
+            ✕
+          </button>
+          <DeviceFrame width={390} height={780} title={t('test.phone')} className="device-phone" theme={view.theme}>
+            <PlayerScreen pin={view.pin} embedded />
+          </DeviceFrame>
+        </aside>
+      )}
     </div>
   );
 }
@@ -312,6 +335,7 @@ function Lobby({
         </div>
       </div>
       {error && <p className="error">{t(error)}</p>}
+      {view.test && <p className="test-hint">{t('test.lobbyHint')}</p>}
       {view.locked && <div className="banner">{t('host.locked')}</div>}
       {view.players.length === 0 ? (
         <div className="waiting pulse">{t('host.waiting')}</div>

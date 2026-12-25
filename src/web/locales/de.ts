@@ -739,6 +739,11 @@ const de: Dict = {
   'mcp.file': 'Füge das in die Datei {file} ein:',
   'mcp.other': 'Andere Apps',
   'mcp.otherHint': 'Die meisten Apps akzeptieren dieses Format in ihren MCP-Einstellungen:',
+  'test.start': "Mit Bots testen",
+  'test.hint': "Testspiel: 10 Bots spielen mit, damit du das Quiz allein ausprobieren kannst. Ergebnisse werden nicht gespeichert.",
+  'test.game': "Testspiel",
+  'test.phone': "Virtuelles Handy",
+  'test.lobbyHint': "10 Bots kommen dazu. Spiel selbst mit: am virtuellen Handy, oder scanne den Code mit deinem eigenen.",
   'lang.choose': "Sprache wählen",
   'lang.auto': "Wie im Browser",
 };

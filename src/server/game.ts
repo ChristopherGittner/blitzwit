@@ -115,6 +115,8 @@ export class Game {
     readonly quiz: Quiz,
     readonly options: GameOptions,
     private io: GameIO,
+    /** A test game with bots: its results are not saved. */
+    readonly test = false,
   ) {
     this.options = { ...options, teamCount: Math.min(Math.max(options.teamCount, 2), TEAM_COUNT_MAX) };
     this.questions = quiz.questions.map(playableQuestion);
@@ -215,6 +217,11 @@ export class Game {
 
   hasPlayer(playerId: string): boolean {
     return this.players.has(playerId);
+  }
+
+  /** Display index -> original index of a question's answer options. */
+  shuffleOf(questionIndex: number): number[] {
+    return this.shuffles[questionIndex];
   }
 
   get playerCount(): number {
@@ -588,7 +595,7 @@ export class Game {
     this.clearTimer();
     this.badges ??= this.computeBadges();
     this.setPhase('podium');
-    if (!this.reportId) {
+    if (!this.reportId && !this.test) {
       const report = this.buildReport();
       this.reportId = report.id;
       this.io.finished(report);
@@ -842,6 +849,7 @@ export class Game {
       paused: !!this.buzzedBy,
       answerKey: buzzer && this.phase === 'question' ? q.accepted : undefined,
       tvToken: this.tvToken,
+      test: this.test || undefined,
     };
   }
 

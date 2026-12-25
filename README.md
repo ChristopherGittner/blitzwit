@@ -25,6 +25,8 @@ browser, so there are no audio files and no third-party audio licenses.
   random fun nicknames, streak bonus, double or no points per question.
 - **Power-ups** (double points, 50/50, time freeze; each once per game), **battle royale** mode
   (wrong answers knock players out) and **achievement badges** on the podium.
+- **Test game with bots**: try a quiz on your own against 10 bots, and join with your own phone or a
+  virtual phone next to the host screen. Results are not saved.
 - **TV / spectator view**: a read-only screen for a projector or a second display.
 - **Live preview in the editor**: see each question on the big screen and on a player's phone while
   you type, results included. The phone can be used to try an answer.

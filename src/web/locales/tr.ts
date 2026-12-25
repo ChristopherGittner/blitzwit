@@ -739,6 +739,11 @@ const tr: Dict = {
   'mcp.file': 'Bunu {file} dosyasına ekle:',
   'mcp.other': 'Diğer uygulamalar',
   'mcp.otherHint': 'Çoğu uygulama, MCP ayarlarında bu biçimi kabul eder:',
+  'test.start': "Botlarla dene",
+  'test.hint': "Deneme oyunu: Quizi tek başına deneyebilmen için 10 bot seninle oynar. Sonuçlar kaydedilmez.",
+  'test.game': "Deneme oyunu",
+  'test.phone': "Sanal telefon",
+  'test.lobbyHint': "10 bot katılıyor. Sen de oyna: sanal telefonu kullan veya kodu kendi telefonunla tara.",
   'lang.choose': 'Dilini seç',
   'lang.auto': 'Tarayıcıdaki gibi',
 };

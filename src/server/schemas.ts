@@ -265,8 +265,9 @@ export const answerSchema = z.union([
 // Slides are "answered" with null in self-paced challenges.
 export const challengeAnswerSchema = z.object({ token: s(100), index: z.number().int().min(0).max(MAX_QUESTIONS), answer: answerSchema.nullable() });
 export const socketSchemas = {
-  hostCreate: z.object({ quizId: id, options: gameOptions.optional() }),
-  hostCreateOpen: z.object({ id, secret, options: gameOptions.optional() }),
+  // test: play against bots, who write in the host's language.
+  hostCreate: z.object({ quizId: id, options: gameOptions.optional(), test: z.boolean().optional(), lang }),
+  hostCreateOpen: z.object({ id, secret, options: gameOptions.optional(), test: z.boolean().optional(), lang }),
   hostResume: z.object({ pin, hostToken: s(100) }),
   hostKick: z.object({ playerId: s(64) }),
   hostLock: z.object({ locked: z.boolean() }),
@@ -276,7 +277,7 @@ export const socketSchemas = {
     questionIndex: z.number().int().min(0).max(MAX_QUESTIONS),
     answer: answerSchema,
   }),
-  playerVote: z.object({ ids: z.array(s(64)).max(10) }),
+  playerVote: z.object({ ids: z.array(z.number().int().min(0)).max(10) }),
   playerPower: z.object({ kind: z.enum(['double', 'fifty', 'freeze']) }),
   playerBuzz: z.object({ questionIndex: z.number().int().min(0).max(MAX_QUESTIONS) }),
   hostJudge: z.object({ correct: z.boolean() }),

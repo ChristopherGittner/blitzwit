@@ -36,8 +36,12 @@ const tokenKey = (pin: string) => `bw.player.${pin}`;
 const randomAvatar = () => AVATARS[Math.floor(Math.random() * AVATARS.length)];
 
 export function Play() {
+  return <PlayerScreen pin={queryParam('pin') ?? ''} />;
+}
+
+/** A player's whole screen, from joining to the podium. `embedded`: a phone on the host screen, which makes its own sounds and colours. */
+export function PlayerScreen({ pin, embedded }: { pin: string; embedded?: boolean }) {
   const { t } = useI18n();
-  const pin = queryParam('pin') ?? '';
   const socketRef = useRef<Socket | undefined>(undefined);
   const [view, setView] = useState<PlayerView>();
   const [check, setCheck] = useState<PinCheck>();
@@ -47,7 +51,7 @@ export function Play() {
   const [error, setError] = useState('');
   const [ended, setEnded] = useState<'' | 'kicked' | 'closed'>('');
   const [connected, setConnected] = useState(true);
-  useTheme(view?.theme ?? check?.theme);
+  useTheme(embedded ? undefined : (view?.theme ?? check?.theme));
 
   useEffect(() => {
     if (!pin) return go('/');
@@ -95,7 +99,7 @@ export function Play() {
     const res = await emitAck<JoinAck>(s, 'player:join', { pin, name, avatar, team: team >= 0 ? team : undefined });
     if (res.ok) {
       localStorage.setItem(tokenKey(pin), res.token);
-      audio.sfx('join');
+      if (!embedded) audio.sfx('join');
     } else setError(res.error);
   };
 
@@ -104,6 +108,7 @@ export function Play() {
   useEffect(() => {
     if (!view || view.phase === prevPhase.current) return;
     prevPhase.current = view.phase;
+    if (embedded) return;
     if (view.phase === 'reveal' && view.result) {
       if (view.result.neutral) audio.sfx('click');
       else audio.sfx(view.result.correct ? 'correct' : 'wrong');
@@ -119,9 +124,11 @@ export function Play() {
         <Logo size={64} />
         <div className="card pop-in">
           <h2>{t(ended === 'kicked' ? 'play.kicked' : 'play.closed')}</h2>
-          <button className="btn btn-primary" onClick={() => go('/')}>
-            {t('common.back')}
-          </button>
+          {!embedded && (
+            <button className="btn btn-primary" onClick={() => go('/')}>
+              {t('common.back')}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -138,7 +145,7 @@ export function Play() {
             ) : (
               <input
                 className={`big-input ${error ? 'shake' : ''}`}
-                autoFocus
+                autoFocus={!embedded}
                 maxLength={20}
                 placeholder={t('home.nickname')}
                 value={name}
@@ -176,14 +183,16 @@ export function Play() {
         ) : error ? (
           <div className="card pop-in">
             <p className="error">{t(error)}</p>
-            <button className="btn btn-primary" onClick={() => go('/')}>
-              {t('common.back')}
-            </button>
+            {!embedded && (
+              <button className="btn btn-primary" onClick={() => go('/')}>
+                {t('common.back')}
+              </button>
+            )}
           </div>
         ) : (
           <p className="pulse">{t('common.loading')}</p>
         )}
-        <LegalFooter report={check ? { pin } : undefined} />
+        {!embedded && <LegalFooter report={check ? { pin } : undefined} />}
       </div>
     );
   }
@@ -197,12 +206,12 @@ export function Play() {
             {view.questionIndex + 1}/{view.questionCount}
           </span>
         )}
-        <SoundToggles music={false} />
+        {!embedded && <SoundToggles music={false} />}
       </header>
       {!connected && <div className="banner">{t('play.reconnecting')}</div>}
       <main className="player-main">
-        <PlayerPhase view={view} send={(ev, payload) => emitAck(socketRef.current!, ev, payload)} />
-        {(view.phase === 'lobby' || view.phase === 'podium') && <LegalFooter report={{ pin: view.pin }} />}
+        <PlayerPhase view={view} autoFocus={embedded ? false : undefined} send={(ev, payload) => emitAck(socketRef.current!, ev, payload)} />
+        {!embedded && (view.phase === 'lobby' || view.phase === 'podium') && <LegalFooter report={{ pin: view.pin }} />}
       </main>
       <footer className="player-foot">
         <span className="name">

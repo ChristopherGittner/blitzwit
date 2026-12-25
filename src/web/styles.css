@@ -1261,6 +1261,23 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
   .editor-preview { order: 1; margin: 4px 0 10px; }
 }
 
+/* ---------- test game with bots ---------- */
+.test-hint { text-align: center; font-weight: 600; margin: 0; }
+.host .btn.on { background: var(--sun); }
+/* As wide as the window's height allows. */
+.host { --phone-w: min(300px, calc((100vh - 60px) / 2)); }
+.virtual-phone { position: fixed; right: 24px; top: 24px; width: var(--phone-w); z-index: 30; }
+.virtual-phone > .icon-btn { position: absolute; top: 0; left: -42px; width: 32px; height: 32px; padding: 0; font-size: 0.9rem; }
+/* Same width as PHONE_BESIDE in HostLive.tsx. Below it the phone covers the host screen. */
+@media (min-width: 1001px) {
+  .host.with-phone { padding-right: calc(var(--phone-w) + 74px); }
+  /* These are sized by the window, which is wider than the space beside the phone. */
+  .host.with-phone :is(.answer-wall, .leader-list, .slider-reveal, .word-cloud, .value-bars, .team-board, .reveal-body > *) { max-width: 100%; }
+  .host.with-phone .reveal-body { grid-template-columns: minmax(0, 1fr); }
+  .host.with-phone .next-btn { right: calc(var(--phone-w) + 74px); }
+  .host.with-phone .host-bar, .host.with-phone .host-bar > .row { flex-wrap: wrap; }
+}
+
 /* ---------- phones ---------- */
 @media (max-width: 600px) {
   .page { padding: 12px 14px 40px; }

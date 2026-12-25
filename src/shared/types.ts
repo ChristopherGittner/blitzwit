@@ -419,6 +419,8 @@ export interface HostView {
   answerKey?: string[];
   /** Secret for the TV view link (host screen only). */
   tvToken?: string;
+  /** A test game with bots. */
+  test?: boolean;
   /** battle royale: players still in the game. */
   alive?: number;
   /** podium: achievement badges. */

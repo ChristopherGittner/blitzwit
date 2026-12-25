@@ -739,6 +739,11 @@ const es: Dict = {
   'mcp.file': 'Añade esto al archivo {file}:',
   'mcp.other': 'Otras aplicaciones',
   'mcp.otherHint': 'La mayoría de las aplicaciones aceptan este formato en sus ajustes de MCP:',
+  'test.start': "Probar con bots",
+  'test.hint': "Partida de prueba: 10 bots juegan contigo para que pruebes el quiz por tu cuenta. Los resultados no se guardan.",
+  'test.game': "Partida de prueba",
+  'test.phone': "Móvil virtual",
+  'test.lobbyHint': "Se están uniendo 10 bots. Juega tú también: usa el móvil virtual o escanea el código con el tuyo.",
   'lang.choose': 'Elige tu idioma',
   'lang.auto': 'Como en el navegador',
 };

@@ -28,6 +28,7 @@ import {
   type Quiz,
   type User,
 } from '../shared/types.js';
+import { Bots } from './bots.js';
 import { Game } from './game.js';
 import { canEdit, canView, reportToCsv, Store, StoreError } from './store.js';
 import { seedSamples } from './seed.js';
@@ -36,6 +37,7 @@ import { mcpHandler } from './mcp.js';
 import { createAuth } from './auth.js';
 import { createAi } from './ai.js';
 import { hashKey, OpenFiles } from './open.js';
+import type { Lang } from '../shared/langs.js';
 import { quizAsText, sniffAudio, sniffImage } from '../shared/media.js';
 import helmet from 'helmet';
 import { randomInt, timingSafeEqual } from 'node:crypto';
@@ -1014,6 +1016,8 @@ const MAX_GAMES_PER_HOST = 5;
 const MAX_SOCKETS_PER_IP = Number(process.env.MAX_SOCKETS_PER_IP ?? 100);
 const socketsPerIp = new Map<string, number>();
 const gameOwners = new Map<string, string>();
+/** The bots of test games, by PIN. */
+const gameBots = new Map<string, Bots>();
 /** Games hosted without an account: PIN -> temporary files, host address, and the report the host's browser still has to fetch. */
 const openGames = new Map<string, { files: string; ip: string; report?: Report }>();
 const MAX_OPEN_GAMES_PER_IP = 20;
@@ -1063,13 +1067,14 @@ function cleanOptions(raw: unknown): GameOptions {
   };
 }
 
-function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string | undefined): Game {
+function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string | undefined, botLang?: Lang): Game {
   if (ownerId) gameOwners.set(pin, ownerId);
   const game = new Game(pin, quiz, options, {
     toHost: (view) => {
       io.to(`host:${pin}`).emit('host:state', view);
       // The TV view shows the same screen without host-only secrets.
       io.to(`tv:${pin}`).emit('host:state', { ...view, answerKey: undefined, tvToken: undefined });
+      gameBots.get(pin)?.update(view);
     },
     toPlayer: (id, view) => io.to(`player:${pin}:${id}`).emit('player:state', view),
     kick: (id) => {
@@ -1090,8 +1095,9 @@ function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: stri
         console.error('Saving report failed', e);
       }
     },
-  });
+  }, !!botLang);
   games.set(pin, game);
+  if (botLang) gameBots.set(pin, new Bots(game, botLang));
   return game;
 }
 
@@ -1131,11 +1137,13 @@ io.on('connection', (socket: Socket) => {
       if (validateForPlay(quiz).length > 0) return reply({ ok: false, error: 'error.quizInvalid' });
       // Caps against one account (or a stolen token) filling the server's memory with games.
       if (games.size >= MAX_GAMES) return reply({ ok: false, error: 'error.serverBusy' });
+      // Test games are often left by closing the tab. They shouldn't count until the cleanup finds them.
+      for (const g of [...games.values()]) if (g.test && !g.hostConnected && gameOwners.get(g.pin) === host.id) endGame(g.pin);
       if ([...gameOwners.values()].filter((o) => o === host.id).length >= MAX_GAMES_PER_HOST) {
         return reply({ ok: false, error: 'error.tooManyGames' });
       }
       const pin = newPin();
-      const game = attachGame(pin, quiz, cleanOptions(p.options), host.id);
+      const game = attachGame(pin, quiz, cleanOptions(p.options), host.id, p.test ? (p.lang ?? 'en') : undefined);
       data.pin = pin;
       data.isHost = true;
       await socket.join(`host:${pin}`);
@@ -1158,7 +1166,7 @@ io.on('connection', (socket: Socket) => {
       const quiz = openFiles.claimGame(p.id, p.secret);
       const pin = newPin();
       openGames.set(pin, { files: p.id, ip });
-      const game = attachGame(pin, quiz, cleanOptions(p.options), undefined);
+      const game = attachGame(pin, quiz, cleanOptions(p.options), undefined, p.test ? (p.lang ?? 'en') : undefined);
       data.pin = pin;
       data.isHost = true;
       await socket.join(`host:${pin}`);
@@ -1324,6 +1332,8 @@ function closeGame(pin: string) {
   const g = games.get(pin);
   if (!g) return;
   g.dispose();
+  gameBots.get(pin)?.stop();
+  gameBots.delete(pin);
   games.delete(pin);
   gameOwners.delete(pin);
   const open = openGames.get(pin);
