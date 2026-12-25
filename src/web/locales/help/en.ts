@@ -14,6 +14,28 @@ const en: HelpTexts = {
     ['Pictures and video', 'You can add a picture or a video to almost every question. It appears on the big screen. Pictures can start blurred and get clearer while the time runs.'],
     ['Self-paced challenges', 'There is no big screen: players see the question, pictures and sounds on their own device, and learn straight after answering whether they were right.'],
   ],
+  ownAi: {
+    intro: 'Let your own AI app write quizzes and save them straight to your library. It runs on your own subscription or API key, and only the finished quiz is sent to this server.',
+    steps: [
+      ['Create a token', 'You need an account on this server. Create a token under “API tokens for AI agents” on your account page and copy it right away, because it is shown only once.'],
+      ['Connect your app', 'Choose your app and copy the setup. Replace bw_… with your token. Right after you create a token, your account page shows the same setup with the token already filled in. Then restart the app.'],
+      ['Ask for a quiz', 'Write what you want in your own words, in any language. For example:'],
+      ['Check and play', 'The quiz appears under “My quizzes”. AI can make mistakes, so go through every question in the editor before you play.'],
+    ],
+    prompts: [
+      'Create a Blitzwit quiz with 10 questions about the solar system for 10-year-olds.',
+      'Turn this document into a Blitzwit quiz with 12 questions and mix the question types.',
+      'Add a word cloud to the start of my solar system quiz and three estimation questions to the end.',
+      'Look at the report of my last Blitzwit game. Which questions were too hard?',
+      'Create a Blitzwit challenge from my solar system quiz that runs until Friday at 6 pm.',
+    ],
+    notesTitle: 'Good to know',
+    notes: [
+      ['What the AI can do', 'It acts as you: it can create, change and delete your quizzes, read your reports and set up challenges. It can’t start live games.'],
+      ['Keep the token secret', 'Anyone who has it can do the same. Delete a token on your account page and it stops working at once.'],
+      ['Chats in the browser', 'ChatGPT and Claude in the browser usually expect a sign-in (OAuth) instead of a token. This server doesn’t offer that yet, so use one of the apps above.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'The classic: pick the right answer from up to six tiles.',

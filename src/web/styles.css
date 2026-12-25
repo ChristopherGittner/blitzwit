@@ -1210,6 +1210,16 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .help-facts ul { margin: 0; padding-left: 1.2em; line-height: 1.5; }
 .help-tip { background: #fff7d6; }
 .help-link { font-weight: 600; text-decoration: none; }
+.help-guide { display: grid; gap: 14px; }
+.help-guide .card { min-width: 0; }
+.help-guide h2 { margin: 0 0 6px; font-size: 1.3rem; }
+.help-guide p { margin: 0 0 12px; max-width: 760px; line-height: 1.5; }
+.help-guide p:last-child { margin-bottom: 0; }
+.help-prompts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.help-prompts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fff7d6; border-radius: 12px; padding: 8px 8px 8px 14px; line-height: 1.4; }
+.help-prompts .btn { flex: none; }
+.mcp-setup { min-width: 0; width: 100%; }
+.mcp-hint { margin-bottom: 8px; }
 @media (max-width: 800px) {
   .help-devices { grid-template-columns: 1fr; }
   .fig-phone { width: min(320px, 100%); justify-self: center; }

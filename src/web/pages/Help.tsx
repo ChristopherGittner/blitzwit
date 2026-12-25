@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { isScored, LIVE_ONLY_TYPES, QUESTION_TYPES, type QuestionType } from '../../shared/types';
 import { LangSwitch, Logo } from '../components';
 import { Preview } from '../help/Preview';
+import { isLocal } from '../local';
+import { CopyButton, McpSetup } from '../McpSetup';
 import { HELP, type HelpTexts } from '../help/texts';
 import { useI18n } from '../i18n';
 import { TYPE_GROUPS, TYPE_ICONS } from '../questionTypes';
@@ -23,24 +25,87 @@ function useHelpTexts() {
   return loaded;
 }
 
-/** Public help: an overview of all question types, and one page per type. */
+/** Public help: an overview of all question types, one page per type, and how to connect an AI agent. */
 export function Help({ type }: { type?: string }) {
+  const { t } = useI18n();
   const help = useHelpTexts();
   const known = QUESTION_TYPES.find((x) => x === type);
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, which React would take for a cleanup function.
     window.scrollTo(0, 0);
-  }, [known]);
+  }, [type]);
   return (
     <div className="page help">
       <header className="page-head">
         <a href="#/host">
           <Logo size={40} />
         </a>
-        <LangSwitch />
+        <div className="row">
+          {type !== 'own-ai' && (
+            <a className="btn" href="#/help/own-ai">
+              🤖 {t('mcp.ownAi')}
+            </a>
+          )}
+          <LangSwitch />
+        </div>
       </header>
-      {help && (known ? <TypePage key={`${help.lang}-${known}`} type={known} help={help.texts} /> : <Overview help={help.texts} />)}
+      {help && (type === 'own-ai' ? <OwnAiPage help={help.texts} /> : known ? <TypePage key={`${help.lang}-${known}`} type={known} help={help.texts} /> : <Overview help={help.texts} />)}
     </div>
+  );
+}
+
+function OwnAiPage({ help }: { help: HelpTexts }) {
+  const { t } = useI18n();
+  const h = help.ownAi;
+  const step = (n: number) => (
+    <>
+      <h2>
+        {n + 1}. {h.steps[n][0]}
+      </h2>
+      <p>{h.steps[n][1]}</p>
+    </>
+  );
+  return (
+    <>
+      <a className="help-back" href="#/help">
+        ← {t('help.title')}
+      </a>
+      <h1 className="help-title">🤖 {t('mcp.ownAi')}</h1>
+      <p className="help-lead">{h.intro}</p>
+      <div className="help-guide">
+        <section className="card">
+          {step(0)}
+          <a className="btn btn-primary" href={isLocal() ? '#/login' : '#/account?show=tokens'}>
+            🔑 {t('account.createToken')}
+          </a>
+        </section>
+        <section className="card">
+          {step(1)}
+          <McpSetup />
+        </section>
+        <section className="card">
+          {step(2)}
+          <ul className="help-prompts">
+            {h.prompts.map((p) => (
+              <li key={p}>
+                <span>{p}</span>
+                <CopyButton text={p} />
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="card">{step(3)}</section>
+      </div>
+      <h2>{h.notesTitle}</h2>
+      <dl className="card help-rules">
+        {h.notes.map(([title, text]) => (
+          <div key={title}>
+            <dt>{title}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 

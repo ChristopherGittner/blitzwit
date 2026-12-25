@@ -24,7 +24,7 @@ export function Library() {
   const canEdit = (q: QuizSummary) => q.mine || user.role === 'admin';
   const [filter, setFilter] = useState<'all' | 'mine' | 'shared'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
-  const [aiReady, setAiReady] = useState(false);
+  const [aiReady, setAiReady] = useState<boolean>();
   const [sharing, setSharing] = useState(true);
   const [usage, setUsage] = useState<StorageUsage>();
   useEffect(() => {
@@ -151,6 +151,12 @@ export function Library() {
             <button className="btn btn-ai" onClick={() => setGenerating(true)}>
               ✨ {t('ai.button')}
             </button>
+          )}
+          {/* Agents need an account. */}
+          {aiReady === false && !user.local && (
+            <a className="btn btn-ai" href="#/help/own-ai">
+              🤖 {t('mcp.ownAi')}
+            </a>
           )}
           <button className="btn btn-primary" onClick={create}>
             ＋ {t('lib.new')}

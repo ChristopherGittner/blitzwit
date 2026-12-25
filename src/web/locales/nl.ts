@@ -727,6 +727,12 @@ const nl: Dict = {
   'help.tryIt': 'Probeer het: antwoord op de telefoon of wissel van stap. De klok staat hier stil.',
   'help.aboutType': 'Hoe ziet dit type eruit?',
   'help.allTypes': 'Wat is wat?',
+  'mcp.ownAi': 'Je eigen AI gebruiken',
+  'mcp.guide': 'Stap-voor-staphandleiding',
+  'mcp.terminal': 'Voer dit uit in een terminal:',
+  'mcp.file': 'Voeg dit toe aan het bestand {file}:',
+  'mcp.other': 'Andere apps',
+  'mcp.otherHint': 'De meeste apps accepteren deze indeling in hun MCP-instellingen:',
   'lang.choose': 'Kies je taal',
   'lang.auto': 'Zoals in de browser',
 };

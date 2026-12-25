@@ -14,6 +14,28 @@ const tr: HelpTexts = {
     ['Görseller ve video', 'Neredeyse her soruya görsel veya video ekleyebilirsin. Büyük ekranda görünür. Görseller bulanık başlayıp zamanla netleşebilir.'],
     ['Kendi hızında meydan okumalar', 'Büyük ekran yoktur: oyuncular soruyu, görselleri ve sesleri kendi cihazlarında görür ve cevaptan hemen sonra doğru olup olmadığını öğrenir.'],
   ],
+  ownAi: {
+    intro: 'Kendi yapay zekâ uygulaman quiz yazsın ve doğrudan kitaplığına kaydetsin. Uygulama senin aboneliğinle veya API anahtarınla çalışır, bu sunucuya yalnızca hazır quiz gönderilir.',
+    steps: [
+      ['Anahtar oluştur', 'Bu sunucuda bir hesabın olmalı. Hesap sayfandaki “Yapay zekâ ajanları için API anahtarları” bölümünde bir anahtar oluştur ve hemen kopyala, çünkü yalnızca bir kez gösterilir.'],
+      ['Uygulamanı bağla', 'Uygulamanı seç ve yapılandırmayı kopyala. bw_… yerine kendi anahtarını yaz. Anahtarı oluşturduktan hemen sonra hesap sayfan aynı yapılandırmayı anahtar eklenmiş olarak gösterir. Ardından uygulamayı yeniden başlat.'],
+      ['Quiz iste', 'Ne istediğini kendi sözlerinle, istediğin dilde yaz. Örneğin:'],
+      ['Kontrol et ve oyna', 'Quiz “Quizlerim” altında görünür. Yapay zekâ hata yapabilir, bu yüzden oynamadan önce her soruyu düzenleyicide gözden geçir.'],
+    ],
+    prompts: [
+      '10 yaşındaki çocuklar için Güneş Sistemi hakkında 10 soruluk bir Blitzwit quizi oluştur.',
+      'Bu belgeyi 12 soruluk bir Blitzwit quizine dönüştür ve farklı soru türleri kullan.',
+      'Güneş Sistemi quizimin başına bir kelime bulutu, sonuna da üç tahmin sorusu ekle.',
+      'Son Blitzwit oyunumun raporuna bak. Hangi sorular fazla zordu?',
+      'Güneş Sistemi quizimden cuma saat 18.00’e kadar sürecek bir Blitzwit meydan okuması oluştur.',
+    ],
+    notesTitle: 'Bilmekte fayda var',
+    notes: [
+      ['Yapay zekâ neler yapabilir', 'Senin adına işlem yapar: quizlerini oluşturabilir, değiştirebilir ve silebilir, raporlarını okuyabilir ve meydan okuma oluşturabilir. Canlı oyun başlatamaz.'],
+      ['Anahtarı gizli tut', 'Anahtara sahip olan herkes aynı şeyleri yapabilir. Hesap sayfanda sildiğin anahtar hemen çalışmaz hâle gelir.'],
+      ['Tarayıcıdaki sohbetler', 'Tarayıcıdaki ChatGPT ve Claude genellikle anahtar yerine oturum açma (OAuth) ister. Bu sunucu bunu henüz sunmuyor, bu yüzden yukarıdaki uygulamalardan birini kullan.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'Klasik: en fazla altı kutu arasından doğru cevabı seç.',

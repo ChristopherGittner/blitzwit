@@ -57,6 +57,15 @@ export interface HelpTexts {
   steps: [string, string][];
   /** Good to know for all types: title and text. */
   rules: [string, string][];
+  /** The guide for connecting an AI agent. Has to fit the tools in src/server/mcp.ts. */
+  ownAi: {
+    intro: string;
+    /** Create a token, connect the app, ask for a quiz, check it: title and text. */
+    steps: [[string, string], [string, string], [string, string], [string, string]];
+    prompts: string[];
+    notesTitle: string;
+    notes: [string, string][];
+  };
   types: Record<QuestionType, TypeHelp>;
   samples: SampleTexts;
 }

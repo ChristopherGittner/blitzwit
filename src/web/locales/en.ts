@@ -726,6 +726,12 @@ const en = {
   'help.tryIt': "Try it: answer on the phone or switch between the steps. The clock stands still here.",
   'help.aboutType': "What does this type look like?",
   'help.allTypes': "What are these?",
+  'mcp.ownAi': 'Use your own AI',
+  'mcp.guide': 'Step-by-step guide',
+  'mcp.terminal': 'Run this in a terminal:',
+  'mcp.file': 'Add this to the file {file}:',
+  'mcp.other': 'Other apps',
+  'mcp.otherHint': 'Most apps accept this format in their MCP settings:',
   'lang.choose': "Choose your language",
   'lang.auto': "Same as browser",
 };

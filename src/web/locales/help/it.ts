@@ -14,6 +14,28 @@ const it: HelpTexts = {
     ['Immagini e video', 'Puoi aggiungere un’immagine o un video a quasi tutte le domande. Appare sul grande schermo. Le immagini possono iniziare sfocate e diventare più nitide con il passare del tempo.'],
     ['Sfide senza conduttore', 'Non c’è un grande schermo: i giocatori vedono la domanda, le immagini e i suoni sul proprio dispositivo e sanno subito dopo la risposta se era giusta.'],
   ],
+  ownAi: {
+    intro: 'Lascia che la tua app IA scriva i quiz e li salvi direttamente nella tua libreria. Funziona con il tuo abbonamento o la tua chiave API, e a questo server arriva solo il quiz finito.',
+    steps: [
+      ['Crea un token', 'Ti serve un account su questo server. Crea un token nella sezione “Token API per agenti IA” della pagina del tuo account e copialo subito, perché viene mostrato una sola volta.'],
+      ['Collega la tua app', 'Scegli la tua app e copia la configurazione. Sostituisci bw_… con il tuo token. Subito dopo aver creato un token, la pagina del tuo account mostra la stessa configurazione con il token già inserito. Poi riavvia l’app.'],
+      ['Chiedi un quiz', 'Scrivi quello che vuoi con parole tue, in qualsiasi lingua. Per esempio:'],
+      ['Controlla e gioca', 'Il quiz compare in “I miei quiz”. L’IA può sbagliare, quindi rivedi ogni domanda nell’editor prima di giocare.'],
+    ],
+    prompts: [
+      'Crea un quiz Blitzwit con 10 domande sul sistema solare per bambini di 10 anni.',
+      'Trasforma questo documento in un quiz Blitzwit con 12 domande e varia i tipi di domanda.',
+      'Aggiungi una nuvola di parole all’inizio del mio quiz sul sistema solare e tre domande di stima alla fine.',
+      'Guarda il report della mia ultima partita di Blitzwit. Quali domande erano troppo difficili?',
+      'Crea una sfida Blitzwit dal mio quiz sul sistema solare, aperta fino a venerdì alle 18.',
+    ],
+    notesTitle: 'Buono a sapersi',
+    notes: [
+      ['Cosa può fare l’IA', 'Agisce a tuo nome: può creare, modificare ed eliminare i tuoi quiz, leggere i tuoi report e creare sfide. Non può avviare giochi dal vivo.'],
+      ['Tieni segreto il token', 'Chi ce l’ha può fare lo stesso. Se elimini un token nella pagina del tuo account, smette subito di funzionare.'],
+      ['Chat nel browser', 'ChatGPT e Claude nel browser di solito richiedono un accesso (OAuth) invece di un token. Questo server non lo offre ancora, quindi usa una delle app qui sopra.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'Il classico: scegliere la risposta giusta tra un massimo di sei riquadri.',

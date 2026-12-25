@@ -14,6 +14,28 @@ const fr: HelpTexts = {
     ['Images et vidéo', 'Vous pouvez ajouter une image ou une vidéo à presque chaque question. Elle s’affiche sur le grand écran. Les images peuvent être floues au départ et devenir plus nettes avec le temps.'],
     ['Défis à son rythme', 'Il n’y a pas de grand écran : les joueurs voient la question, les images et les sons sur leur propre appareil, et savent juste après leur réponse si elle est bonne.'],
   ],
+  ownAi: {
+    intro: 'Laissez votre propre application IA écrire des quiz et les enregistrer directement dans votre bibliothèque. Elle utilise votre abonnement ou votre clé d’API, et seul le quiz terminé est envoyé à ce serveur.',
+    steps: [
+      ['Créer un jeton', 'Il vous faut un compte sur ce serveur. Créez un jeton dans la section « Jetons d’API pour agents IA » de la page de votre compte et copiez-le aussitôt, car il n’est affiché qu’une fois.'],
+      ['Connecter votre application', 'Choisissez votre application et copiez la configuration. Remplacez bw_… par votre jeton. Juste après la création d’un jeton, la page de votre compte affiche la même configuration avec le jeton déjà inséré. Redémarrez ensuite l’application.'],
+      ['Demander un quiz', 'Écrivez ce que vous voulez avec vos propres mots, dans n’importe quelle langue. Par exemple :'],
+      ['Vérifier et jouer', 'Le quiz apparaît dans « Mes quiz ». L’IA peut se tromper : relisez chaque question dans l’éditeur avant de jouer.'],
+    ],
+    prompts: [
+      'Crée un quiz Blitzwit de 10 questions sur le système solaire pour des enfants de 10 ans.',
+      'Transforme ce document en quiz Blitzwit de 12 questions et varie les types de questions.',
+      'Ajoute un nuage de mots au début de mon quiz sur le système solaire et trois questions d’estimation à la fin.',
+      'Regarde le rapport de ma dernière partie Blitzwit. Quelles questions étaient trop difficiles ?',
+      'Crée un défi Blitzwit à partir de mon quiz sur le système solaire, ouvert jusqu’à vendredi 18 h.',
+    ],
+    notesTitle: 'Bon à savoir',
+    notes: [
+      ['Ce que l’IA peut faire', 'Elle agit en votre nom : elle peut créer, modifier et supprimer vos quiz, lire vos rapports et créer des défis. Elle ne peut pas lancer de jeux en direct.'],
+      ['Gardez le jeton secret', 'Toute personne qui l’a peut faire la même chose. Si vous supprimez un jeton sur la page de votre compte, il cesse aussitôt de fonctionner.'],
+      ['Les chats dans le navigateur', 'ChatGPT et Claude dans le navigateur demandent en général une connexion (OAuth) au lieu d’un jeton. Ce serveur ne la propose pas encore : utilisez l’une des applications ci-dessus.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'Le classique : choisir la bonne réponse parmi six cases au maximum.',

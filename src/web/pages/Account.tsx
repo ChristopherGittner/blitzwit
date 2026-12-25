@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { startRegistration } from '@simplewebauthn/browser';
 import type { ApiTokenInfo, AppConfig, IdentityInfo, PasskeyInfo } from '../../shared/types';
 import { go, queryParam } from '../App';
 import { api, session } from '../api';
-import { LangSwitch, Logo, Modal, usePublicBase, ToolIcon } from '../components';
+import { LangSwitch, Logo, Modal, ToolIcon } from '../components';
 import { isErrorKey, useI18n } from '../i18n';
+import { CopyButton, McpSetup } from '../McpSetup';
 import { UserMenu, useUser } from './Login';
 import { RecoveryCodes } from './Recovery';
 
 export function Account() {
   const { t, lang } = useI18n();
-  const base = usePublicBase();
   const { user, setUser } = useUser();
   const [displayName, setDisplayName] = useState(user.displayName);
   const [email, setEmail] = useState(user.email ?? '');
@@ -22,12 +22,14 @@ export function Account() {
   const [tokens, setTokens] = useState<ApiTokenInfo[]>();
   const [tokenName, setTokenName] = useState('');
   const [newToken, setNewToken] = useState('');
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
+  const tokensRef = useRef<HTMLElement>(null);
 
   const loadTokens = () => api.tokens().then(setTokens).catch((e) => setError(e.message));
   useEffect(() => {
     void loadTokens();
+    // The help page links straight to the tokens.
+    if (queryParam('show') === 'tokens') tokensRef.current?.scrollIntoView();
   }, []);
 
   const saveProfile = async (e: React.FormEvent) => {
@@ -71,7 +73,6 @@ export function Account() {
     try {
       const res = await api.createToken(tokenName || 'MCP');
       setNewToken(res.token);
-      setCopied(false);
       setTokenName('');
       await loadTokens();
     } catch (err) {
@@ -79,15 +80,6 @@ export function Account() {
     }
   };
 
-  const mcpUrl = `${base}/mcp`;
-  const config = JSON.stringify(
-    { mcpServers: { blitzwit: { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${newToken || 'bw_…'}` } } } },
-    null,
-    2,
-  );
-  const copy = (text: string) => {
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true));
-  };
   const fmt = (iso: string) => new Date(iso).toLocaleString(lang);
 
   return (
@@ -164,9 +156,14 @@ export function Account() {
         </form>
       </div>
       <SignInMethods />
-      <section className="card stack left" style={{ marginTop: 16 }}>
+      <section ref={tokensRef} className="card stack left" style={{ marginTop: 16 }}>
         <h3>🤖 {t('account.tokens')}</h3>
-        <p className="muted">{t('account.tokensIntro')}</p>
+        <p className="muted">
+          {t('account.tokensIntro')}{' '}
+          <a href="#/help/own-ai">
+            {t('mcp.guide')}
+          </a>
+        </p>
         <form className="row wrap" onSubmit={createToken}>
           <input className="input" placeholder={t('account.tokenName')} value={tokenName} maxLength={60} onChange={(e) => setTokenName(e.target.value)} />
           <button className="btn btn-primary">＋ {t('account.createToken')}</button>
@@ -178,9 +175,7 @@ export function Account() {
             </p>
             <div className="row">
               <code className="token">{newToken}</code>
-              <button className="btn" type="button" onClick={() => copy(newToken)}>
-                {copied ? t('account.copied') : t('account.copy')}
-              </button>
+              <CopyButton text={newToken} />
             </div>
           </div>
         )}
@@ -212,8 +207,7 @@ export function Account() {
           </ul>
         )}
         <h4>{t('account.mcpConfig')}</h4>
-        <pre className="code-block">{config}</pre>
-        <pre className="code-block">{`claude mcp add --transport http blitzwit ${mcpUrl} --header "Authorization: Bearer ${newToken || 'bw_…'}"`}</pre>
+        <McpSetup token={newToken || undefined} />
       </section>
       <DeleteAccount />
     </div>

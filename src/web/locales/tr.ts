@@ -727,6 +727,12 @@ const tr: Dict = {
   'help.tryIt': 'Dene: telefonda cevapla veya adımlar arasında geç. Burada saat durur.',
   'help.aboutType': 'Bu tür nasıl görünüyor?',
   'help.allTypes': 'Hangisi ne?',
+  'mcp.ownAi': 'Kendi yapay zekânı kullan',
+  'mcp.guide': 'Adım adım kılavuz',
+  'mcp.terminal': 'Bunu bir terminalde çalıştır:',
+  'mcp.file': 'Bunu {file} dosyasına ekle:',
+  'mcp.other': 'Diğer uygulamalar',
+  'mcp.otherHint': 'Çoğu uygulama, MCP ayarlarında bu biçimi kabul eder:',
   'lang.choose': 'Dilini seç',
   'lang.auto': 'Tarayıcıdaki gibi',
 };

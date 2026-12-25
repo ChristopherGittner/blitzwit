@@ -727,6 +727,12 @@ const it: Dict = {
   'help.tryIt': 'Provalo: rispondi sul telefono o cambia passo. Qui l’orologio è fermo.',
   'help.aboutType': 'Com’è fatto questo tipo?',
   'help.allTypes': 'Che cosa sono?',
+  'mcp.ownAi': 'Usa la tua IA',
+  'mcp.guide': 'Guida passo passo',
+  'mcp.terminal': 'Esegui questo in un terminale:',
+  'mcp.file': 'Aggiungi questo al file {file}:',
+  'mcp.other': 'Altre app',
+  'mcp.otherHint': 'La maggior parte delle app accetta questo formato nelle impostazioni MCP:',
   'lang.choose': 'Scegli la lingua',
   'lang.auto': 'Come nel browser',
 };

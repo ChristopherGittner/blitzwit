@@ -727,6 +727,12 @@ const pt: Dict = {
   'help.tryIt': 'Experimente: responda no celular ou troque de etapa. Aqui o relógio está parado.',
   'help.aboutType': 'Como é este tipo?',
   'help.allTypes': 'O que é cada um?',
+  'mcp.ownAi': 'Use sua própria IA',
+  'mcp.guide': 'Guia passo a passo',
+  'mcp.terminal': 'Execute isto em um terminal:',
+  'mcp.file': 'Adicione isto ao arquivo {file}:',
+  'mcp.other': 'Outros aplicativos',
+  'mcp.otherHint': 'A maioria dos aplicativos aceita este formato nas configurações de MCP:',
   'lang.choose': 'Escolha o idioma',
   'lang.auto': 'Igual ao navegador',
 };

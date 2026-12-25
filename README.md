@@ -220,7 +220,8 @@ Other MCP clients (JSON config):
 ```
 
 Then ask something like "Create a 10-question German quiz about the solar system with a
-word cloud warm-up". The account page shows the exact config for your server.
+word cloud warm-up". The account page shows the exact config for your server, and the in-app guide at
+`#/help/own-ai` walks hosts through the setup for Claude Code, Codex, VS Code, Cursor and others.
 
 ### Behind a reverse proxy
 

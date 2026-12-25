@@ -727,6 +727,12 @@ const pl: Dict = {
   'help.tryIt': 'Wypróbuj: odpowiedz na telefonie lub przełączaj kroki. Zegar tutaj stoi.',
   'help.aboutType': 'Jak wygląda ten typ?',
   'help.allTypes': 'Co jest czym?',
+  'mcp.ownAi': 'Użyj własnej AI',
+  'mcp.guide': 'Instrukcja krok po kroku',
+  'mcp.terminal': 'Uruchom to w terminalu:',
+  'mcp.file': 'Dodaj to do pliku {file}:',
+  'mcp.other': 'Inne aplikacje',
+  'mcp.otherHint': 'Większość aplikacji przyjmuje ten format w ustawieniach MCP:',
   'lang.choose': 'Wybierz język',
   'lang.auto': 'Jak w przeglądarce',
 };

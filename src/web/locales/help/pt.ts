@@ -14,6 +14,28 @@ const pt: HelpTexts = {
     ['Imagens e vídeo', 'Você pode adicionar uma imagem ou um vídeo a quase todas as perguntas. Aparece no telão. As imagens podem começar desfocadas e ficar mais nítidas com o tempo.'],
     ['Desafios no seu ritmo', 'Não há telão: os jogadores veem a pergunta, as imagens e os sons no próprio aparelho e sabem logo depois de responder se acertaram.'],
   ],
+  ownAi: {
+    intro: 'Deixe seu próprio aplicativo de IA escrever quizzes e salvá-los direto na sua biblioteca. Ele usa sua própria assinatura ou chave de API, e só o quiz pronto é enviado a este servidor.',
+    steps: [
+      ['Crie um token', 'Você precisa de uma conta neste servidor. Crie um token em “Tokens de API para agentes de IA” na página da sua conta e copie-o na hora, porque ele só aparece uma vez.'],
+      ['Conecte seu aplicativo', 'Escolha seu aplicativo e copie a configuração. Troque bw_… pelo seu token. Logo depois de criar um token, a página da sua conta mostra a mesma configuração com o token já preenchido. Depois, reinicie o aplicativo.'],
+      ['Peça um quiz', 'Escreva o que você quer com suas próprias palavras, em qualquer idioma. Por exemplo:'],
+      ['Confira e jogue', 'O quiz aparece em “Meus quizzes”. A IA pode errar, então confira todas as perguntas no editor antes de jogar.'],
+    ],
+    prompts: [
+      'Crie um quiz do Blitzwit com 10 perguntas sobre o sistema solar para crianças de 10 anos.',
+      'Transforme este documento em um quiz do Blitzwit com 12 perguntas e varie os tipos de pergunta.',
+      'Adicione uma nuvem de palavras no começo do meu quiz sobre o sistema solar e três perguntas de estimativa no final.',
+      'Veja o relatório do meu último jogo no Blitzwit. Quais perguntas foram difíceis demais?',
+      'Crie um desafio do Blitzwit com o meu quiz sobre o sistema solar que vá até sexta-feira às 18h.',
+    ],
+    notesTitle: 'Bom saber',
+    notes: [
+      ['O que a IA pode fazer', 'Ela age em seu nome: pode criar, alterar e excluir seus quizzes, ler seus relatórios e criar desafios. Ela não pode iniciar jogos ao vivo.'],
+      ['Mantenha o token em segredo', 'Quem tiver o token pode fazer o mesmo. Se você excluir um token na página da sua conta, ele para de funcionar na hora.'],
+      ['Chats no navegador', 'ChatGPT e Claude no navegador costumam pedir um login (OAuth) em vez de um token. Este servidor ainda não oferece isso, então use um dos aplicativos acima.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'O clássico: escolher a resposta certa entre até seis blocos.',

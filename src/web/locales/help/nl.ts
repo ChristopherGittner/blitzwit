@@ -14,6 +14,28 @@ const nl: HelpTexts = {
     ['Afbeeldingen en video', 'Aan bijna elke vraag kun je een afbeelding of video toevoegen. Die verschijnt op het grote scherm. Afbeeldingen kunnen wazig beginnen en steeds scherper worden.'],
     ['Uitdagingen in eigen tempo', 'Er is geen groot scherm: spelers zien de vraag, afbeeldingen en geluiden op hun eigen apparaat en horen meteen na het antwoorden of het goed was.'],
   ],
+  ownAi: {
+    intro: 'Laat je eigen AI-app quizzen schrijven en direct in je bibliotheek opslaan. Hij draait op je eigen abonnement of API-sleutel, en alleen de quiz die klaar is gaat naar deze server.',
+    steps: [
+      ['Maak een token', 'Je hebt een account op deze server nodig. Maak een token bij ‘API-tokens voor AI-agents’ op je accountpagina en kopieer het meteen, want het wordt maar één keer getoond.'],
+      ['Verbind je app', 'Kies je app en kopieer de configuratie. Vervang bw_… door je token. Direct nadat je een token hebt gemaakt, toont je accountpagina dezelfde configuratie met het token al ingevuld. Start de app daarna opnieuw.'],
+      ['Vraag om een quiz', 'Schrijf in je eigen woorden wat je wilt, in welke taal dan ook. Bijvoorbeeld:'],
+      ['Controleer en speel', 'De quiz verschijnt bij ‘Mijn quizzen’. AI kan fouten maken, dus loop elke vraag in de editor na voordat je speelt.'],
+    ],
+    prompts: [
+      'Maak een Blitzwit-quiz met 10 vragen over het zonnestelsel voor kinderen van 10 jaar.',
+      'Maak van dit document een Blitzwit-quiz met 12 vragen en wissel de vraagtypen af.',
+      'Voeg een woordwolk toe aan het begin van mijn quiz over het zonnestelsel en drie schattingsvragen aan het eind.',
+      'Bekijk het rapport van mijn laatste Blitzwit-spel. Welke vragen waren te moeilijk?',
+      'Maak van mijn quiz over het zonnestelsel een Blitzwit-uitdaging die tot vrijdag 18.00 uur loopt.',
+    ],
+    notesTitle: 'Goed om te weten',
+    notes: [
+      ['Wat de AI kan', 'Hij handelt namens jou: hij kan je quizzen maken, wijzigen en verwijderen, je rapporten lezen en uitdagingen aanmaken. Live spellen starten kan hij niet.'],
+      ['Houd het token geheim', 'Wie het heeft, kan hetzelfde doen. Verwijder je een token op je accountpagina, dan werkt het meteen niet meer.'],
+      ['Chats in de browser', 'ChatGPT en Claude in de browser vragen meestal om in te loggen (OAuth) in plaats van om een token. Dat biedt deze server nog niet, dus gebruik een van de apps hierboven.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'De klassieker: kies het juiste antwoord uit maximaal zes tegels.',

@@ -727,6 +727,12 @@ const de: Dict = {
   'help.tryIt': "Probier es aus: Antworte auf dem Handy oder wechsle zwischen den Schritten. Die Uhr steht hier still.",
   'help.aboutType': "Wie sieht dieser Typ aus?",
   'help.allTypes': "Was ist was?",
+  'mcp.ownAi': 'Eigene KI nutzen',
+  'mcp.guide': 'Anleitung Schritt für Schritt',
+  'mcp.terminal': 'Führe das in einem Terminal aus:',
+  'mcp.file': 'Füge das in die Datei {file} ein:',
+  'mcp.other': 'Andere Apps',
+  'mcp.otherHint': 'Die meisten Apps akzeptieren dieses Format in ihren MCP-Einstellungen:',
   'lang.choose': "Sprache wählen",
   'lang.auto': "Wie im Browser",
 };

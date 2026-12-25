@@ -14,6 +14,28 @@ const de: HelpTexts = {
     ['Bilder und Videos', 'Zu fast jeder Frage kannst du ein Bild oder Video hinzufügen. Es erscheint auf dem großen Bildschirm. Bilder können unscharf starten und mit der Zeit klarer werden.'],
     ['Challenges zum Selberspielen', 'Hier gibt es keinen großen Bildschirm: Die Spieler sehen Frage, Bilder und Töne auf dem eigenen Gerät und erfahren direkt nach der Antwort, ob sie richtig war.'],
   ],
+  ownAi: {
+    intro: 'Lass deine eigene KI-App Quizze schreiben und direkt in deiner Bibliothek speichern. Sie läuft über dein eigenes Abo oder deinen eigenen API-Schlüssel, und nur das fertige Quiz geht an diesen Server.',
+    steps: [
+      ['Token erstellen', 'Du brauchst ein Konto auf diesem Server. Erstelle auf deiner Kontoseite unter „API-Tokens für KI-Agenten“ ein Token und kopiere es gleich, denn es wird nur einmal angezeigt.'],
+      ['App verbinden', 'Wähle deine App und kopiere die Konfiguration. Ersetze bw_… durch dein Token. Direkt nach dem Erstellen zeigt deine Kontoseite dieselbe Konfiguration mit bereits eingesetztem Token. Starte die App danach neu.'],
+      ['Quiz anfordern', 'Schreib in eigenen Worten, was du möchtest, in jeder Sprache. Zum Beispiel:'],
+      ['Prüfen und spielen', 'Das Quiz erscheint unter „Meine Quizze“. KI kann sich irren, also geh vor dem Spielen jede Frage im Editor durch.'],
+    ],
+    prompts: [
+      'Erstelle ein Blitzwit-Quiz mit 10 Fragen über das Sonnensystem für Zehnjährige.',
+      'Mach aus diesem Dokument ein Blitzwit-Quiz mit 12 Fragen und mische die Fragetypen.',
+      'Füge am Anfang meines Sonnensystem-Quiz eine Wortwolke und am Ende drei Schätzfragen hinzu.',
+      'Sieh dir den Bericht meines letzten Blitzwit-Spiels an. Welche Fragen waren zu schwer?',
+      'Erstelle aus meinem Sonnensystem-Quiz eine Blitzwit-Challenge, die bis Freitag um 18 Uhr läuft.',
+    ],
+    notesTitle: 'Gut zu wissen',
+    notes: [
+      ['Was die KI darf', 'Sie handelt in deinem Namen: Sie kann deine Quizze anlegen, ändern und löschen, deine Berichte lesen und Challenges erstellen. Live-Spiele kann sie nicht starten.'],
+      ['Token geheim halten', 'Wer es hat, kann dasselbe tun. Löschst du ein Token auf deiner Kontoseite, funktioniert es sofort nicht mehr.'],
+      ['Chats im Browser', 'ChatGPT und Claude im Browser erwarten meist eine Anmeldung (OAuth) statt eines Tokens. Das bietet dieser Server noch nicht, nimm also eine der Apps oben.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'Der Klassiker: die richtige Antwort aus bis zu sechs Kacheln wählen.',

@@ -14,6 +14,28 @@ const pl: HelpTexts = {
     ['Obrazy i wideo', 'Prawie do każdego pytania możesz dodać obraz lub wideo. Pojawia się na dużym ekranie. Obrazy mogą być na początku rozmyte i stopniowo się wyostrzać.'],
     ['Wyzwania we własnym tempie', 'Nie ma dużego ekranu: gracze widzą pytanie, obrazy i dźwięki na własnym urządzeniu i od razu po odpowiedzi wiedzą, czy była dobra.'],
   ],
+  ownAi: {
+    intro: 'Pozwól własnej aplikacji AI pisać quizy i zapisywać je od razu w Twojej bibliotece. Działa ona w ramach Twojej subskrypcji lub Twojego klucza API, a na ten serwer trafia tylko gotowy quiz.',
+    steps: [
+      ['Utwórz token', 'Potrzebujesz konta na tym serwerze. Utwórz token w sekcji „Tokeny API dla agentów AI” na stronie konta i od razu go skopiuj, bo zobaczysz go tylko raz.'],
+      ['Połącz aplikację', 'Wybierz aplikację i skopiuj konfigurację. Zastąp bw_… swoim tokenem. Zaraz po utworzeniu tokenu strona konta pokazuje tę samą konfigurację z wstawionym już tokenem. Potem uruchom aplikację ponownie.'],
+      ['Poproś o quiz', 'Napisz własnymi słowami, czego chcesz, w dowolnym języku. Na przykład:'],
+      ['Sprawdź i graj', 'Quiz pojawi się w sekcji „Moje quizy”. AI może się mylić, więc przed grą przejrzyj każde pytanie w edytorze.'],
+    ],
+    prompts: [
+      'Utwórz quiz Blitzwit z 10 pytaniami o Układzie Słonecznym dla dziesięciolatków.',
+      'Zrób z tego dokumentu quiz Blitzwit z 12 pytaniami i użyj różnych typów pytań.',
+      'Dodaj chmurę słów na początku mojego quizu o Układzie Słonecznym i trzy pytania na szacowanie na końcu.',
+      'Zobacz raport z mojej ostatniej gry w Blitzwit. Które pytania były za trudne?',
+      'Utwórz z mojego quizu o Układzie Słonecznym wyzwanie Blitzwit, które potrwa do piątku do 18:00.',
+    ],
+    notesTitle: 'Warto wiedzieć',
+    notes: [
+      ['Co może AI', 'Działa w Twoim imieniu: może tworzyć, zmieniać i usuwać Twoje quizy, czytać raporty i tworzyć wyzwania. Nie może uruchamiać gier na żywo.'],
+      ['Nie udostępniaj tokenu', 'Każdy, kto go ma, może zrobić to samo. Gdy usuniesz token na stronie konta, od razu przestanie działać.'],
+      ['Czaty w przeglądarce', 'ChatGPT i Claude w przeglądarce zwykle wymagają logowania (OAuth) zamiast tokenu. Ten serwer jeszcze tego nie oferuje, więc użyj jednej z aplikacji powyżej.'],
+    ],
+  },
   types: {
     quiz: {
       short: 'Klasyka: wybierz poprawną odpowiedź spośród maksymalnie sześciu kafelków.',
