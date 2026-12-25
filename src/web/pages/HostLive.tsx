@@ -930,7 +930,7 @@ function Scoreboard({ entries, teams, onNext }: { entries: LeaderEntry[]; teams?
 function Cannon({ side, shots, disabled, onFire, ref }: { side: Side; shots: number; disabled: boolean; onFire: () => void; ref: RefObject<SVGSVGElement | null> }) {
   const { t } = useI18n();
   return (
-    <button className={`cannon ${side}`} onClick={onFire} disabled={disabled}>
+    <button className={`cannon ${side}`} onClick={onFire} disabled={disabled} aria-label={t('host.moreConfetti')}>
       <svg ref={ref} viewBox="0 0 120 120" aria-hidden="true">
         {/* A new key restarts the recoil on every shot. */}
         <g key={shots} className={shots > 0 ? 'recoil' : undefined} stroke="var(--ink)" strokeWidth="5" strokeLinejoin="round">
@@ -946,7 +946,6 @@ function Cannon({ side, shots, disabled, onFire, ref }: { side: Side; shots: num
           <circle cx="46" cy="92" r="5" fill="var(--ink)" />
         </g>
       </svg>
-      {!disabled && <span className="cannon-label">{t('host.moreConfetti')}</span>}
     </button>
   );
 }
@@ -1022,7 +1021,7 @@ function Podium({
   const order = [1, 0, 2]; // silver, gold, bronze columns
   return (
     <div className="podium-screen stack center">
-      <Confetti active={stage >= 3} ref={confetti} />
+      <Confetti ref={confetti} />
       <h1 className="wobble">{teamMode ? t('host.teamPodium') : t('host.podium')}</h1>
       <div className="podium">
         {order.map((idx) => {

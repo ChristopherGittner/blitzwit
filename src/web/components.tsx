@@ -340,7 +340,7 @@ function particle(p: Pick<Particle, "x" | "y" | "vx" | "delay"> & { vy?: number 
 }
 
 /** Lightweight canvas confetti. Rains for a few seconds once `active` turns true; `ref` can shoot more. */
-export function Confetti({ active, ref }: { active: boolean; ref?: Ref<ConfettiHandle> }) {
+export function Confetti({ active = false, ref }: { active?: boolean; ref?: Ref<ConfettiHandle> }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const parts = useRef<Particle[]>([]);
   const raf = useRef(0);

@@ -797,7 +797,6 @@ input[type='range'] { width: 100%; accent-color: var(--sun); height: 40px; }
 .cannon.right svg { transform: scaleX(-1); }
 .cannon.left:hover:enabled svg { transform: scale(1.08); }
 .cannon.right:hover:enabled svg { transform: scale(-1.08, 1.08); }
-.cannon-label { padding: 4px 14px; border: 3px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); font-weight: 600; }
 .cannon .recoil { animation: recoil 0.4s ease-out; }
 @keyframes recoil {
   0% { transform: none; }
