@@ -501,6 +501,9 @@ export function UserMenu() {
           <a className="btn" href="#/users">
             👥 {t('user.users')}
           </a>
+          <a className="btn" href="#/stats" title={t('stats.title')} aria-label={t('stats.title')}>
+            📊
+          </a>
           <a className="btn" href="#/settings" title={t('settings.title')}>
             ⚙️
           </a>

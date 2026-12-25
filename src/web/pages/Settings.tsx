@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type SharingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoKind, type SsoProvider } from '../../shared/types';
+import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type SharingSettings, type StatsSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoKind, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { formatBytes, LangSwitch, Logo, SsoIcon, ToolIcon } from '../components';
 import { useI18n } from '../i18n';
@@ -357,6 +357,7 @@ export function Settings() {
         <LegalSection />
         <OpenHostingSection />
         <SharingSection />
+        <StatsSection />
         <LimitsSection />
         <AiSection />
       </AreasContext.Provider>
@@ -507,6 +508,30 @@ function SharingSection() {
         {t('sharing.enabled')}
       </label>
       <p className="muted small">{t('sharing.hint')}</p>
+    </section>
+  );
+}
+
+/** Turns the anonymous daily totals on and off. */
+function StatsSection() {
+  const { t } = useI18n();
+  const { value: s, set: setS } = useArea<StatsSettings>('stats.title', api.statsSettings, api.saveStatsSettings);
+  if (!s) return null;
+  return (
+    <section className="card stack left settings-section">
+      <h3>📊 {t('stats.title')}</h3>
+      <p className="muted">{t('stats.intro')}</p>
+      <label className="switch-row">
+        <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ enabled: e.target.checked })} />
+        <span className="switch" />
+        {t('stats.enabled')}
+      </label>
+      <p className="muted small">{t('stats.hint')}</p>
+      <div className="row">
+        <a className="btn" href="#/stats">
+          {t('stats.open')}
+        </a>
+      </div>
     </section>
   );
 }

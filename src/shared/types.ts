@@ -619,6 +619,39 @@ export interface SharingSettings {
   enabled: boolean;
 }
 
+/** Whether the server counts anonymous daily totals (see src/server/stats.ts). */
+export interface StatsSettings {
+  enabled: boolean;
+}
+
+/** Counts about people from 1 to one less than this are only shown as "fewer than 5". */
+export const STATS_FEW = 5;
+export type Count = number | 'few';
+export type StatsRange = 7 | 30 | 90 | 365;
+export const STATS_RANGES: StatsRange[] = [7, 30, 90, 365];
+/** Pages whose views are counted. */
+export type StatsPage = 'start' | 'help';
+
+export interface StatsTotals {
+  enabled: boolean;
+  /** First day of the range, YYYY-MM-DD. */
+  from: string;
+  /** One entry per day (YYYY-MM-DD), or per month (YYYY-MM) for a whole year. */
+  perBucket: { bucket: string; games: number; players: Count }[];
+  /** Totals by key, such as "theme.forest". Keys that never happened are missing. */
+  counts: Record<string, Count>;
+  playersPerGame: number | null;
+  gameSeconds: number | null;
+  responseMs: number | null;
+}
+
+/** What the Statistics page shows. */
+export interface StatsReport extends StatsTotals {
+  accounts: { total: number; new: number };
+  /** The server right now, in bytes and seconds. */
+  server: { memory: number; diskFree: number; diskTotal: number; uptime: number };
+}
+
 /** Admin limits for hosts (admins are not limited). 0 = unlimited. */
 export interface LimitSettings {
   quotaMb: number;
@@ -729,6 +762,8 @@ export interface AppConfig {
   open?: Pick<OpenHostingSettings, 'gameMb' | 'challengeDays'>;
   /** Hosts can share quizzes with each other. */
   sharing: boolean;
+  /** The server counts page views and languages, so the browser reports them. */
+  stats: boolean;
 }
 
 export type LegalPage = 'imprint' | 'privacy' | 'terms';

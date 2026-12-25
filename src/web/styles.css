@@ -1032,6 +1032,33 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .switch-row.disabled { opacity: .5; }
 .input.grow { flex: 1; min-width: 180px; }
 
+/* ---------- statistics ---------- */
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+.stat-tile { display: flex; flex-direction: column; gap: 2px; }
+.stat-tile strong { font-size: 1.5rem; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; margin-top: 16px; }
+/* Columns instead of a grid: the list of question types is much longer than the others. */
+.stats-breakdown { columns: 320px; column-gap: 16px; margin-top: 22px; }
+.stats-breakdown .card { break-inside: avoid; margin-bottom: 22px; }
+.stats-grid h3, .stats-bars h3, .stats-bars p { margin-top: 0; }
+.stats-table { margin-top: 16px; }
+.stats-table summary { cursor: pointer; font-weight: 600; }
+.stats-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; padding-top: 26px; }
+.stats-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: .85rem; line-height: 1; margin: -.43rem 0; opacity: .7; }
+.stats-cols { position: relative; display: flex; height: 160px; border-bottom: 1px solid #b9b9c6; touch-action: pan-y;
+  background: linear-gradient(#e4e4ec, #e4e4ec) 0 0 / 100% 1px no-repeat, linear-gradient(#e4e4ec, #e4e4ec) 0 50% / 100% 1px no-repeat; }
+.stats-slot { flex: 1; min-width: 0; padding: 0 1px; display: flex; align-items: flex-end; justify-content: center; }
+.stats-slot.on { background: rgba(122, 92, 250, .14); }
+.stats-slot span { width: 100%; max-width: 24px; min-height: 3px; background: var(--violet); border-radius: 4px 4px 0 0; }
+.stats-slot .few, .stats-bars .few { background: #b9a9fb; }
+.stats-tip { position: absolute; bottom: calc(100% + 4px); white-space: nowrap; pointer-events: none; background: var(--ink); color: #fff; border-radius: 8px; padding: 2px 8px; font-size: .85rem; }
+.stats-x { grid-column: 2; display: flex; justify-content: space-between; }
+.stats-bars dl { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.stats-bars dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; align-items: center; }
+.stats-bars dt { overflow-wrap: anywhere; hyphens: auto; }
+.stats-bars dd { margin: 0; display: flex; align-items: center; gap: 8px; }
+.stats-bars dd span { flex: none; height: 16px; min-width: 4px; background: var(--violet); border-radius: 0 4px 4px 0; }
+
 /* ---------- zoomable QR ---------- */
 .qr-button { position: relative; padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; border-radius: 12px; }
 .qr-button:focus-visible { outline: 4px solid var(--sun, #ffd23f); outline-offset: 3px; }

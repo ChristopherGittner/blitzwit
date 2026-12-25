@@ -54,6 +54,8 @@ browser, so there are no audio files and no third-party audio licenses.
   `generate_quiz` prompt.
 - **Reports**: every live game and challenge is saved; per-player, per-team and per-question
   views; CSV export (UTF-8, semicolon-separated, opens correctly in Excel EN/DE).
+- **Anonymous statistics**: daily totals of games, players, question types, languages and server health for
+  admins, stored only on your server. Can be turned off.
 - **Nine languages**: English, German, Spanish, French, Italian, Portuguese (Brazil), Dutch, Polish
   and Turkish. Blitzwit follows the browser until someone picks a language in the dialog.
 - **Playful UI**: animated backdrop, pop-in animations, countdown ring, animated answer bars,
@@ -177,6 +179,8 @@ Everything here is under **⚙️ Settings** (admins only), stored in the databa
   an admin approves them on the Users page. Admins with a confirmed email get notified.
 - **Sharing quizzes** (on by default): when off, hosts only see their own quizzes and can't share
   them. Admins still see all quizzes. Shared quizzes are shared again once it is back on.
+- **Statistics** (on by default): counts daily totals for the 📊 page, see
+  [Statistics](#statistics).
 - **AI quiz generator** (off by default): pick Anthropic (Claude, default model
   `claude-opus-5-5`) or an OpenAI-compatible endpoint (base URL ending in `/v1`, e.g.
   `http://ollama:11434/v1`), a model and an API key. The key is stored on the server and never
@@ -267,8 +271,25 @@ If strangers will use your instance, Settings has what you need on the app side:
 - **No external AI calls**: set `AI_GENERATOR=off` if you don't want the server to send quiz
   topics or texts to an AI provider.
 
-Blitzwit uses no tracking, cookies or third-party fonts or CDNs. It stores the login token in the
+Blitzwit uses no tracking, cookies or third-party fonts or CDNs. It counts
+[anonymous daily totals](#statistics) unless you turn that off. It stores the login token in the
 browser's local storage. You still have to write the legal texts yourself. This is not legal advice.
+
+## Statistics
+
+Admins find a 📊 page with totals for the last 7, 30 or 90 days or 12 months: games, players,
+question types, themes, game modes, challenges, languages, page views, errors, response times and
+dropped connections.
+
+- The database only holds one number per day and item, such as "7 games with the forest theme". There
+  are no IP addresses, names, visitor IDs, quiz titles or answers, and nothing leaves your server.
+- When someone opens the app, the browser sends the displayed language and whether it is the start or a
+  help page. It sends no ID or login with that.
+- Players, languages and page views from 1 to 4 are shown as "fewer than 5". The database has the exact
+  number.
+- Test games are only counted as test games. Their bots don't count as players.
+- **⚙️ Settings → Statistics** turns the counting off. Browsers then send nothing either.
+- Mention the totals in your privacy policy.
 
 ## Hosting without an account
 

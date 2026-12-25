@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createServer } from 'node:http';
+import { performance } from 'node:perf_hooks';
 import { promises as fs, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,7 @@ import {
   type LegalPage,
   type LegalSettings,
   LEGAL_PAGES,
+  STATS_RANGES,
   DEFAULT_LIMITS,
   type LimitSettings,
   type StorageUsage,
@@ -26,6 +28,7 @@ import {
   type OpenHostingSettings,
   type Report,
   type Quiz,
+  type StatsReport,
   type User,
 } from '../shared/types.js';
 import { Bots } from './bots.js';
@@ -54,6 +57,7 @@ const WEB_DIR = process.env.WEB_DIR ?? path.resolve(here, '../../web');
 
 const store = new Store(DATA_DIR);
 await store.init();
+const { stats } = store;
 const challenges = new Challenges(store);
 const openSettings = (): OpenHostingSettings => ({ ...DEFAULT_OPEN_HOSTING, ...(store.getSetting<Partial<OpenHostingSettings>>('openHosting') ?? {}) });
 const slotOf = (id: string) => store.getSoundtrack(id)?.slot;
@@ -236,8 +240,22 @@ app.use((_req, res, next) => {
   next();
 });
 
+// Only the time and whether it failed, not the address. Requests that send files or wait for an AI
+// provider take as long as the other side needs, so response times only cover GET.
+app.use((req, res, next) => {
+  const start = performance.now();
+  const timed = req.method === 'GET' && req.path.startsWith('/api/');
+  res.on('finish', () => {
+    if (res.statusCode >= 500) stats.add('errors');
+    if (!timed) return;
+    stats.add('api.requests');
+    stats.add('api.ms', performance.now() - start);
+  });
+  next();
+});
+
 app.get('/api/config', (_req, res) => {
-  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready(), legal: legalPagesWithText(), sharing: store.sharingEnabled() };
+  const cfg: AppConfig = { name: APP_NAME, needsSetup: store.userCount() === 0, version: VERSION, auth: auth.publicConfig(), publicUrl: auth.publicUrl(), ai: ai.ready(), legal: legalPagesWithText(), sharing: store.sharingEnabled(), stats: stats.enabled };
   const open = openSettings();
   if (open.enabled) cfg.open = { gameMb: open.gameMb, challengeDays: open.challengeDays };
   res.json(cfg);
@@ -613,6 +631,17 @@ pub.get('/legal/:page', (req, res) => {
   if (!LEGAL_PAGES.includes(page)) return res.status(404).json({ error: 'error.notFound' });
   res.json(legalSettings().pages[page]);
 });
+const visitLimit = limiter(300, 60_000);
+/** The browser says which page and language it shows. Only the totals are kept. */
+pub.post('/visit', V.body(V.visitSchema), (req, res) => {
+  const ip = ipOf(req);
+  if (stats.enabled && !visitLimit.blocked(ip)) {
+    visitLimit.hit(ip);
+    if (req.body.lang) stats.add(`lang.${req.body.lang}`);
+    if (req.body.page) stats.add(`view.${req.body.page}`);
+  }
+  res.status(204).end();
+});
 const contentReportLimit = limiter(5, 60 * 60_000);
 pub.post('/report', V.body(V.contentReportSchema), (req, res) => {
   const ip = ipOf(req);
@@ -919,6 +948,27 @@ api.put('/admin/sharing', requireAdmin, V.body(V.sharingSchema), wrap((req, res)
   store.setSetting('sharing', req.body);
   res.json({ enabled: store.sharingEnabled() });
 }));
+api.get('/admin/stats-settings', requireAdmin, wrap((_req, res) => res.json({ enabled: stats.enabled })));
+api.put('/admin/stats-settings', requireAdmin, V.body(V.statsSettingsSchema), wrap((req, res) => {
+  store.setSetting('stats', req.body);
+  stats.setEnabled(req.body.enabled);
+  res.json({ enabled: stats.enabled });
+}));
+api.get(
+  '/admin/stats',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const range = STATS_RANGES.find((r) => r === Number(req.query.days)) ?? 30;
+    const totals = stats.totals(range);
+    const disk = await fs.statfs(DATA_DIR);
+    const report: StatsReport = {
+      ...totals,
+      accounts: store.accountCounts(totals.from),
+      server: { memory: process.memoryUsage().rss, diskFree: disk.bavail * disk.bsize, diskTotal: disk.blocks * disk.bsize, uptime: process.uptime() },
+    };
+    res.json(report);
+  }),
+);
 api.get(
   '/admin/storage',
   requireAdmin,
@@ -1018,6 +1068,8 @@ const socketsPerIp = new Map<string, number>();
 const gameOwners = new Map<string, string>();
 /** The bots of test games, by PIN. */
 const gameBots = new Map<string, Bots>();
+/** When each running game left the lobby, for its length in the statistics. */
+const startedAt = new Map<string, number>();
 /** Games hosted without an account: PIN -> temporary files, host address, and the report the host's browser still has to fetch. */
 const openGames = new Map<string, { files: string; ip: string; report?: Report }>();
 const MAX_OPEN_GAMES_PER_IP = 20;
@@ -1067,6 +1119,27 @@ function cleanOptions(raw: unknown): GameOptions {
   };
 }
 
+const countRunning = () => stats.peak('games.peak', [...games.values()].filter((g) => !g.test).length);
+
+/** The host pressed start. Test games are only counted as such, because their players are bots. */
+function startGame(game: Game): ReturnType<Game['start']> {
+  const res = game.start();
+  if (!res.ok) return res;
+  if (game.test) {
+    stats.add('games.test');
+    return res;
+  }
+  startedAt.set(game.pin, Date.now());
+  stats.gameStarted({
+    questions: game.questions,
+    theme: game.quiz.theme,
+    options: game.options,
+    players: game.playerCount,
+    withAccount: !openGames.has(game.pin),
+  });
+  return res;
+}
+
 function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: string | undefined, botLang?: Lang): Game {
   if (ownerId) gameOwners.set(pin, ownerId);
   const game = new Game(pin, quiz, options, {
@@ -1082,6 +1155,8 @@ function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: stri
       io.in(`player:${pin}:${id}`).socketsLeave(`player:${pin}:${id}`);
     },
     finished: (report) => {
+      const start = startedAt.get(pin);
+      if (start) stats.gameFinished(Date.now() - start);
       const open = openGames.get(pin);
       if (open) {
         // Not stored here: the presenter's browser keeps it. Sent again if the host page reconnects.
@@ -1098,6 +1173,7 @@ function attachGame(pin: string, quiz: Quiz, options: GameOptions, ownerId: stri
   }, !!botLang);
   games.set(pin, game);
   if (botLang) gameBots.set(pin, new Bots(game, botLang));
+  else countRunning();
   return game;
 }
 
@@ -1203,7 +1279,10 @@ io.on('connection', (socket: Socket) => {
     game.broadcast();
   });
 
-  socket.on('host:start', (_p: unknown, ack: unknown) => safeAck(ack)(hostGame()?.start() ?? { ok: false }));
+  socket.on('host:start', (_p: unknown, ack: unknown) => {
+    const game = hostGame();
+    safeAck(ack)(game ? startGame(game) : { ok: false });
+  });
   socket.on('host:next', () => hostGame()?.next());
   socket.on('host:end', () => hostGame()?.endNow());
   socket.on('host:judge', (payload: unknown) => {
@@ -1258,8 +1337,11 @@ io.on('connection', (socket: Socket) => {
     if (!p) return reply({ ok: false, error: 'error.badRequest' });
     const game = findGame(p.pin, reply);
     if (!game) return;
+    const before = game.playerCount;
     const res = game.join({ name: p.name, token: p.token, avatar: p.avatar, team: p.team });
     if (!res.ok) return reply(res);
+    // Everyone in the lobby is counted at the start; this is for people who join later.
+    if (startedAt.has(game.pin) && game.playerCount > before) stats.add('players');
     data.pin = game.pin;
     data.playerId = res.playerId;
     await socket.join([`player:${game.pin}:${res.playerId}`, `player:${game.pin}`]);
@@ -1308,9 +1390,11 @@ io.on('connection', (socket: Socket) => {
     if (game && data.playerId) game.kick(data.playerId);
   });
 
-  socket.on('disconnect', async () => {
+  socket.on('disconnect', async (reason) => {
     const game = data.pin ? games.get(data.pin) : undefined;
     if (!game) return;
+    // Closing the page is not a dropped connection.
+    if (reason === 'ping timeout' || reason === 'transport error') stats.add('dropped');
     if (data.isHost) {
       const remaining = await io.in(`host:${game.pin}`).fetchSockets();
       game.hostConnected = remaining.length > 0;
@@ -1334,6 +1418,7 @@ function closeGame(pin: string) {
   g.dispose();
   gameBots.get(pin)?.stop();
   gameBots.delete(pin);
+  startedAt.delete(pin);
   games.delete(pin);
   gameOwners.delete(pin);
   const open = openGames.get(pin);
@@ -1344,6 +1429,8 @@ function closeGame(pin: string) {
 
 // Clean up abandoned games.
 setInterval(() => {
+  // Also counts games that run past midnight.
+  countRunning();
   const now = Date.now();
   for (const g of games.values()) {
     const idle = now - g.lastActivity;
@@ -1360,6 +1447,8 @@ httpServer.listen(PORT, () => {
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
+    // Open connections can keep the server from closing in time, so save the counts first.
+    stats.flush();
     io.close();
     httpServer.close(() => {
       store.close();

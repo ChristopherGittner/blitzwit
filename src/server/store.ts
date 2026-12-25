@@ -3,6 +3,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomId } from '../shared/quiz.js';
+import { Stats } from './stats.js';
 import type {
   BankItem,
   Question,
@@ -16,6 +17,7 @@ import type {
   Report,
   ReportSummary,
   Role,
+  StatsSettings,
   User,
 } from '../shared/types.js';
 
@@ -111,6 +113,8 @@ export class Store {
   readonly musicDir: string;
   readonly dbPath: string;
   private db!: DatabaseSync;
+  /** Anonymous daily totals. */
+  stats!: Stats;
 
   constructor(readonly dataDir: string) {
     this.uploadDir = path.join(dataDir, 'uploads');
@@ -264,9 +268,11 @@ export class Store {
       this.db.exec(`ALTER TABLE content_reports ADD COLUMN content TEXT; ALTER TABLE content_reports ADD COLUMN ref TEXT;`);
     }
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE)');
+    this.stats = new Stats(this.db, this.getSetting<StatsSettings>('stats')?.enabled ?? true);
   }
 
   close(): void {
+    this.stats.close();
     this.db.close();
   }
 
@@ -286,6 +292,14 @@ export class Store {
 
   userCount(): number {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
+  }
+
+  /** Accounts that are in use (sign-ups without a confirmed email address don't count), and how many are from `day` or later. */
+  accountCounts(day: string): { total: number; new: number } {
+    return this.db.prepare('SELECT COUNT(*) AS total, COUNT(CASE WHEN created_at >= ? THEN 1 END) AS new FROM users WHERE pending = 0').get(day) as {
+      total: number;
+      new: number;
+    };
   }
 
   createUser(

@@ -120,6 +120,8 @@ export const openHostingSchema = z.object({
   challengeDays: z.number().int().min(0).max(90),
 });
 export const sharingSchema = z.object({ enabled: z.boolean() });
+export const statsSettingsSchema = z.object({ enabled: z.boolean() });
+export const visitSchema = z.object({ lang, page: z.enum(['start', 'help']).optional() });
 export const bankTagsSchema = z.object({ tags: z.array(s(40)).max(10) });
 
 export const quizSchema = z.object({

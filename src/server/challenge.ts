@@ -83,6 +83,7 @@ export class Challenges {
     };
     this.cache.set(c.id, c);
     await this.persist(c);
+    this.store.stats.challengeCreated(questions, quiz.theme);
     return c;
   }
 
@@ -190,6 +191,7 @@ export class Challenges {
         finished: false,
       });
       await this.persist(c);
+      this.store.stats.add('challenge.players');
       return { token, name };
     });
   }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browserLang, I18nContext, loadLang, makeT, savedLang, saveLang, type Lang } from './i18n';
+import { countVisit } from './api';
 import { audio } from './audio';
 import { Backdrop } from './components';
 import { Home } from './pages/Home';
@@ -11,6 +12,7 @@ import { Challenges, Reports, ReportDetail } from './pages/Reports';
 import { ChallengePlay } from './pages/Challenge';
 import { AuthLanding, RequireUser } from './pages/Login';
 import { Settings } from './pages/Settings';
+import { Stats } from './pages/Stats';
 import { Account } from './pages/Account';
 import { Users } from './pages/Users';
 import { Bank } from './pages/Bank';
@@ -86,8 +88,12 @@ export function App({ startLang }: { startLang: Lang }) {
     };
   }, []);
 
-  let page;
   const [first, second] = route;
+  useEffect(() => {
+    if (first !== 'tv') void countVisit(lang, first === undefined ? 'start' : first === 'help' ? 'help' : undefined);
+  }, [first, second]);
+
+  let page;
   switch (first) {
     case 'play':
       page = <Play />;
@@ -139,6 +145,9 @@ export function App({ startLang }: { startLang: Lang }) {
       break;
     case 'settings':
       page = <RequireUser admin>{() => <Settings />}</RequireUser>;
+      break;
+    case 'stats':
+      page = <RequireUser admin>{() => <Stats />}</RequireUser>;
       break;
     case 'users':
       page = <RequireUser admin>{() => <Users />}</RequireUser>;

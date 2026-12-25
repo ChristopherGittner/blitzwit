@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { LOCAL_PREFIX, mapMedia, mediaUrls, MEDIA_NAME, sniffMedia } from '../shared/media';
+import type { Lang } from '../shared/langs';
 import { randomId } from '../shared/quiz';
 import type {
   Answer,
@@ -35,6 +36,10 @@ import type {
   User,
   OpenHostingSettings,
   SharingSettings,
+  StatsPage,
+  StatsRange,
+  StatsReport,
+  StatsSettings,
 } from '../shared/types';
 import { ApiError, req, session, type EditableQuiz } from './http';
 import { download, isLocal, localApi } from './local';
@@ -169,6 +174,9 @@ const remote = {
   saveOpenHosting: (s: OpenHostingSettings) => req<{ settings: OpenHostingSettings; usedBytes: number }>('PUT', '/api/admin/open-hosting', s),
   sharing: () => req<SharingSettings>('GET', '/api/admin/sharing'),
   saveSharing: (s: SharingSettings) => req<SharingSettings>('PUT', '/api/admin/sharing', s),
+  stats: (days: StatsRange) => req<StatsReport>('GET', `/api/admin/stats?days=${days}`),
+  statsSettings: () => req<StatsSettings>('GET', '/api/admin/stats-settings'),
+  saveStatsSettings: (s: StatsSettings) => req<StatsSettings>('PUT', '/api/admin/stats-settings', s),
   stopReported: (id: string) => req<void>('POST', `/api/admin/content-reports/${encodeURIComponent(id)}/stop`),
   legal: (page: LegalPage) => req<LegalText>('GET', `/api/play/legal/${page}`),
   legalSettings: () => req<LegalSettings>('GET', '/api/admin/legal'),
@@ -199,6 +207,22 @@ const remote = {
 export const api: typeof remote = new Proxy(remote, {
   get: (target, key) => (isLocal() && key in localApi ? localApi[key as keyof typeof localApi] : target[key as keyof typeof remote]),
 });
+
+let countsVisits: Promise<boolean> | undefined;
+let langCounted = false;
+/** For the anonymous totals: which page was opened and, once per page load, in which language. Sends nothing while they are off. */
+export async function countVisit(lang: Lang, page?: StatsPage): Promise<void> {
+  const withLang = !langCounted;
+  langCounted = true;
+  if (!withLang && !page) return;
+  try {
+    countsVisits ??= remote.config().then((c) => c.stats);
+    // No login token: the count must not be tied to an account.
+    if (await countsVisits) await req<void>('POST', '/api/play/visit', { page, ...(withLang ? { lang } : {}) }, undefined, '');
+  } catch {
+    /* only a count */
+  }
+}
 
 export function connect(asHost: boolean): Socket {
   return io({ auth: asHost ? { token: session.get() } : {}, transports: ['websocket', 'polling'] });
