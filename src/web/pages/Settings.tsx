@@ -287,6 +287,12 @@ export function Settings() {
         <button className="btn" onClick={() => set({ sso: [...s.sso, newProvider()] })}>
           ＋ {t('settings.addProvider')}
         </button>
+        <div className="row">
+          <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+            {t('common.save')}
+          </button>
+        </div>
+        {msg && <p className={msg === 'common.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
       </section>
 
       <ContentReports />
