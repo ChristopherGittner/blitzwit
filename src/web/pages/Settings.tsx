@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { LEGAL_PAGES, SOUNDTRACK_SLOTS, type AiProvider, type ContentReport, type LegalPage, type LegalSettings, type LimitSettings, type OpenHostingSettings, type SharingSettings, type AiSettings, type AuthSettings, type SmtpSettings, type Soundtrack, type SoundtrackList, type SoundtrackSlot, type SsoKind, type SsoProvider } from '../../shared/types';
 import { api } from '../api';
 import { formatBytes, LangSwitch, Logo, SsoIcon, ToolIcon } from '../components';
@@ -29,6 +29,42 @@ const newProvider = (): SsoProvider => ({
   enabled: true,
 });
 
+/** An area of the page that keeps its own data, saved by the button at the top. */
+interface Area {
+  dirty: boolean;
+  save: () => Promise<void>;
+}
+
+const AreasContext = createContext<{ areas: Map<string, Area>; edited: () => void }>({ areas: new Map(), edited: () => undefined });
+
+/**
+ * Loads the data of an area and signs it up for the page's Save button.
+ * `title` is the text key of the area's heading, which names it when saving fails.
+ */
+function useArea<T>(title: string, load: () => Promise<T>, save: (value: T) => Promise<T>) {
+  const { areas, edited } = useContext(AreasContext);
+  const [value, setValue] = useState<T>();
+  const [clean, setClean] = useState('');
+  const apply = (v: T) => {
+    setValue(v);
+    setClean(JSON.stringify(v));
+  };
+  useEffect(() => {
+    load().then(apply).catch(() => undefined);
+  }, []);
+  // Runs after every render, so that the Save button always sees the current input.
+  useEffect(() => {
+    if (value === undefined) return;
+    areas.set(title, { dirty: JSON.stringify(value) !== clean, save: async () => apply(await save(value)) });
+    return () => void areas.delete(title);
+  });
+  const set = (v: T) => {
+    setValue(v);
+    edited();
+  };
+  return { value, set, apply };
+}
+
 export function Settings() {
   const { t, lang } = useI18n();
   const { user } = useUser();
@@ -39,6 +75,12 @@ export function Settings() {
   const [testMsg, setTestMsg] = useState('');
   const [callback, setCallback] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<{ title?: string; error: string }[]>([]);
+  const areas = useRef(new Map<string, Area>()).current;
+  const edited = () => {
+    setMsg('');
+    setFailed([]);
+  };
 
   useEffect(() => {
     api
@@ -56,10 +98,15 @@ export function Settings() {
   const smtp = s.smtp ?? EMPTY_SMTP;
   const set = (patch: Partial<AuthSettings>) => {
     setS({ ...s, ...patch });
-    setMsg('');
+    edited();
   };
   const setSmtp = (patch: Partial<SmtpSettings>) => set({ smtp: { ...smtp, ...patch } });
   const setSso = (i: number, patch: Partial<SsoProvider>) => set({ sso: s.sso.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+
+  const switchSmtp = (on: boolean) => {
+    setSmtpOn(on);
+    edited();
+  };
 
   const applyPreset = (i: number, preset: (typeof PRESETS)[number]) => {
     const p = s.sso[i];
@@ -69,30 +116,36 @@ export function Settings() {
     setSso(i, { name, kind: preset.kind, issuer: preset.issuer, ...(p.kind !== preset.kind && { clientSecretSet: false }) });
   };
 
+  const saveBase = async () => {
+    const saved = await api.saveAdminSettings({ ...s, smtp: smtpOn ? smtp : null });
+    setS(saved);
+    setSmtpOn(!!saved.smtp);
+  };
+
+  /** Saves the whole page. An area that fails doesn't keep the others from being saved. */
   const save = async () => {
     setBusy(true);
-    try {
-      const saved = await api.saveAdminSettings({ ...s, smtp: smtpOn ? smtp : null });
-      setS(saved);
-      setSmtpOn(!!saved.smtp);
-      setMsg('common.saved');
-      return true;
-    } catch (e) {
-      setMsg((e as Error).message);
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    edited();
+    const errors: typeof failed = [];
+    const attempt = (run: () => Promise<void>, title?: string) => run().catch((e) => void errors.push({ title, error: (e as Error).message }));
+    await attempt(saveBase);
+    for (const [title, area] of [...areas]) if (area.dirty) await attempt(area.save, title);
+    setFailed(errors);
+    if (!errors.length) setMsg('common.saved');
+    setBusy(false);
   };
 
   const test = async () => {
     setTestMsg('');
-    if (!(await save())) return;
+    setBusy(true);
     try {
+      await saveBase();
       await api.testEmail(testTo, lang);
       setTestMsg('settings.testSent');
     } catch (e) {
       setTestMsg((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -119,10 +172,20 @@ export function Settings() {
           <LangSwitch />
         </div>
       </header>
-      <div className="row space">
+      <div className="row space settings-bar">
         <h1>⚙️ {t('settings.title')}</h1>
         <div className="row">
-          {msg && <span className={msg === 'common.saved' ? 'ok-text' : 'error'}>{t(msg)}</span>}
+          {msg && <span className="ok-text">{t(msg)}</span>}
+          {failed.length > 0 && (
+            <div className="error" role="alert">
+              {failed.map((f) => (
+                <div key={f.title ?? ''}>
+                  {f.title && `${t(f.title)}: `}
+                  {t(f.error)}
+                </div>
+              ))}
+            </div>
+          )}
           <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
             💾 {t('common.save')}
           </button>
@@ -138,7 +201,7 @@ export function Settings() {
       <section className="card stack left settings-section">
         <h3>✉️ {t('settings.smtp')}</h3>
         <p className="muted">{t('settings.smtpIntro')}</p>
-        {toggle(smtpOn, setSmtpOn, t('settings.smtpOn'))}
+        {toggle(smtpOn, switchSmtp, t('settings.smtpOn'))}
         {smtpOn && (
           <div className="form-grid">
             <label className="field">
@@ -287,20 +350,16 @@ export function Settings() {
         <button className="btn" onClick={() => set({ sso: [...s.sso, newProvider()] })}>
           ＋ {t('settings.addProvider')}
         </button>
-        <div className="row">
-          <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-            {t('common.save')}
-          </button>
-        </div>
-        {msg && <p className={msg === 'common.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
       </section>
 
       <ContentReports />
-      <LegalSection />
-      <OpenHostingSection />
-      <SharingSection />
-      <LimitsSection />
-      <AiSection />
+      <AreasContext.Provider value={{ areas, edited }}>
+        <LegalSection />
+        <OpenHostingSection />
+        <SharingSection />
+        <LimitsSection />
+        <AiSection />
+      </AreasContext.Provider>
       <Soundtracks />
     </div>
   );
@@ -390,16 +449,16 @@ function ContentReports() {
 /** Hosting without an account: on/off switch and how much temporary space it may use. */
 function OpenHostingSection() {
   const { t } = useI18n();
-  const [s, setS] = useState<OpenHostingSettings>();
   const [used, setUsed] = useState(0);
-  const [msg, setMsg] = useState('');
-  const apply = (r: { settings: OpenHostingSettings; usedBytes: number }) => {
-    setS(r.settings);
+  const unpack = (r: { settings: OpenHostingSettings; usedBytes: number }) => {
     setUsed(r.usedBytes);
+    return r.settings;
   };
-  useEffect(() => {
-    api.openHosting().then(apply).catch((e) => setMsg((e as Error).message));
-  }, []);
+  const { value: s, set: setS } = useArea<OpenHostingSettings>(
+    'open.title',
+    () => api.openHosting().then(unpack),
+    (v) => api.saveOpenHosting(v).then(unpack),
+  );
   if (!s) return null;
   const num = (k: Exclude<keyof OpenHostingSettings, 'enabled'>, min: number, max: number) => (
     <label className="field-inline" key={k}>
@@ -414,15 +473,6 @@ function OpenHostingSection() {
       />
     </label>
   );
-  const save = async () => {
-    setMsg('');
-    try {
-      apply(await api.saveOpenHosting(s));
-      setMsg('settings.saved');
-    } catch (e) {
-      setMsg((e as Error).message);
-    }
-  };
   return (
     <section className="card stack left settings-section open-hosting">
       <h3>🚀 {t('open.title')}</h3>
@@ -438,10 +488,6 @@ function OpenHostingSection() {
       {num('challengeDays', 0, 90)}
       <p className="muted small">{t('open.hint')}</p>
       <p className="small">{t('open.used', { used: formatBytes(used) })}</p>
-      <button className="btn btn-primary" onClick={() => void save()}>
-        {t('common.save')}
-      </button>
-      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
     </section>
   );
 }
@@ -449,42 +495,18 @@ function OpenHostingSection() {
 /** Lets the admin turn off sharing quizzes between hosts. */
 function SharingSection() {
   const { t } = useI18n();
-  const [s, setS] = useState<SharingSettings>();
-  const [msg, setMsg] = useState('');
-  useEffect(() => {
-    api.sharing().then(setS).catch((e) => setMsg((e as Error).message));
-  }, []);
+  const { value: s, set: setS } = useArea<SharingSettings>('sharing.title', api.sharing, api.saveSharing);
   if (!s) return null;
-  const save = async () => {
-    setMsg('');
-    try {
-      setS(await api.saveSharing(s));
-      setMsg('settings.saved');
-    } catch (e) {
-      setMsg((e as Error).message);
-    }
-  };
   return (
     <section className="card stack left settings-section sharing-section">
       <h3>🤝 {t('sharing.title')}</h3>
       <p className="muted">{t('sharing.intro')}</p>
       <label className="switch-row">
-        <input
-          type="checkbox"
-          checked={s.enabled}
-          onChange={(e) => {
-            setS({ enabled: e.target.checked });
-            setMsg('');
-          }}
-        />
+        <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ enabled: e.target.checked })} />
         <span className="switch" />
         {t('sharing.enabled')}
       </label>
       <p className="muted small">{t('sharing.hint')}</p>
-      <button className="btn btn-primary" onClick={() => void save()}>
-        {t('common.save')}
-      </button>
-      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
     </section>
   );
 }
@@ -492,13 +514,12 @@ function SharingSection() {
 /** Storage quota, quiz limit and upload rate for hosts, plus what's on disk. */
 function LimitsSection() {
   const { t } = useI18n();
-  const [l, setL] = useState<LimitSettings>();
+  const { value: l, set: setL } = useArea<LimitSettings>('settings.limits', api.limits, api.saveLimits);
   const [disk, setDisk] = useState<{ db: number; uploads: number; music: number }>();
   const [msg, setMsg] = useState('');
   const [done, setDone] = useState('');
   const loadDisk = () => api.adminStorage().then((s) => setDisk(s.disk)).catch(() => undefined);
   useEffect(() => {
-    api.limits().then(setL).catch((e) => setMsg((e as Error).message));
     void loadDisk();
   }, []);
   if (!l) return null;
@@ -515,16 +536,6 @@ function LimitsSection() {
       {t(unit)}
     </label>
   );
-  const save = async () => {
-    setMsg('');
-    setDone('');
-    try {
-      setL(await api.saveLimits(l));
-      setMsg('settings.saved');
-    } catch (e) {
-      setMsg((e as Error).message);
-    }
-  };
   const cleanup = async () => {
     setMsg('');
     try {
@@ -550,9 +561,6 @@ function LimitsSection() {
         </p>
       )}
       <div className="row wrap">
-        <button className="btn btn-primary" onClick={() => void save()}>
-          {t('common.save')}
-        </button>
         <button className="btn" onClick={() => void cleanup()}>
           🧹 {t('settings.cleanup')}
         </button>
@@ -566,23 +574,10 @@ function LimitsSection() {
 /** Imprint, privacy policy, terms and the retention period. */
 function LegalSection() {
   const { t } = useI18n();
-  const [s, setS] = useState<LegalSettings>();
+  const { value: s, set: setS } = useArea<LegalSettings>('settings.legal', api.legalSettings, api.saveLegalSettings);
   const [page, setPage] = useState<LegalPage>('imprint');
-  const [msg, setMsg] = useState('');
-  useEffect(() => {
-    api.legalSettings().then(setS).catch((e) => setMsg((e as Error).message));
-  }, []);
   if (!s) return null;
   const setText = (l: 'en' | 'de', v: string) => setS({ ...s, pages: { ...s.pages, [page]: { ...s.pages[page], [l]: v } } });
-  const save = async () => {
-    setMsg('');
-    try {
-      setS(await api.saveLegalSettings(s));
-      setMsg('settings.saved');
-    } catch (e) {
-      setMsg((e as Error).message);
-    }
-  };
   const missing = LEGAL_PAGES.filter((p) => p !== 'terms' && !s.pages[p].en.trim() && !s.pages[p].de.trim());
   return (
     <section className="card stack left settings-section">
@@ -617,29 +612,29 @@ function LegalSection() {
       </label>
       <p className="muted small">{t('settings.retentionHint')}</p>
       <div className="row">
-        <button className="btn btn-primary" onClick={() => void save()}>
-          {t('common.save')}
-        </button>
         <a className="btn" href={`#/legal/${page}`} target="_blank" rel="noreferrer">
           {t('settings.legalPreview')}
         </a>
       </div>
-      {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
     </section>
   );
 }
 
-/** Admin setup for the AI quiz generator. Saved on its own, like the music list. */
+/** The key field starts empty: the server never sends the stored key. */
+const withKey = (s: AiSettings) => ({ ...s, key: '' });
+
+/** Admin setup for the AI quiz generator. */
 function AiSection() {
   const { t } = useI18n();
-  const [s, setS] = useState<AiSettings>();
-  const [key, setKey] = useState('');
+  const store = (v: AiSettings & { key: string }, apiKey: string) =>
+    api.saveAiSettings({ provider: v.provider, model: v.model, baseUrl: v.provider === 'openai' ? v.baseUrl : '', apiKey }).then(withKey);
+  const { value: s, set: setS, apply } = useArea<AiSettings & { key: string }>(
+    'settings.ai',
+    () => api.aiSettings().then(withKey),
+    (v) => store(v, v.key),
+  );
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    api.aiSettings().then(setS).catch((e) => setMsg((e as Error).message));
-  }, []);
   if (!s) return null;
   if (s.locked) {
     return (
@@ -650,18 +645,16 @@ function AiSection() {
     );
   }
 
-  const set = (patch: Partial<AiSettings>) => setS({ ...s, ...patch });
+  const set = (patch: Partial<AiSettings & { key: string }>) => setS({ ...s, ...patch });
   const pick = (provider: AiProvider) => {
     const d = provider === 'off' ? undefined : AI_DEFAULTS[provider];
     set({ provider, model: d && (!s.model || Object.values(AI_DEFAULTS).some((x) => x.model === s.model)) ? d.model : s.model, baseUrl: d ? s.baseUrl || d.baseUrl : s.baseUrl });
   };
-  const save = async (removeKey = false) => {
+  const removeKey = async () => {
     setBusy(true);
     setMsg('');
     try {
-      const next = await api.saveAiSettings({ provider: s.provider, model: s.model, baseUrl: s.provider === 'openai' ? s.baseUrl : '', apiKey: removeKey ? '-' : key });
-      setS(next);
-      setKey('');
+      apply(await store(s, '-'));
       setMsg('settings.saved');
     } catch (e) {
       setMsg((e as Error).message);
@@ -701,25 +694,22 @@ function AiSection() {
               className="input"
               type="password"
               autoComplete="new-password"
-              value={key}
+              value={s.key}
               maxLength={500}
               placeholder={s.apiKeySet ? t('settings.secretKept') : s.provider === 'openai' ? t('settings.aiKeyOptional') : ''}
-              onChange={(e) => setKey(e.target.value)}
+              onChange={(e) => set({ key: e.target.value })}
             />
           </label>
           <p className="muted small">{t('settings.aiCost')}</p>
         </>
       )}
-      <div className="row">
-        <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-          {t('common.save')}
-        </button>
-        {s.apiKeySet && s.provider !== 'off' && (
-          <button className="btn" disabled={busy} onClick={() => void save(true)}>
+      {s.apiKeySet && s.provider !== 'off' && (
+        <div className="row">
+          <button className="btn" disabled={busy} onClick={() => void removeKey()}>
             {t('settings.aiRemoveKey')}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {msg && <p className={msg === 'settings.saved' ? 'ok-text' : 'error'}>{t(msg)}</p>}
     </section>
   );

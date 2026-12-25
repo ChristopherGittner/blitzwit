@@ -1021,6 +1021,11 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .alt-logins .btn { justify-content: center; text-align: center; }
 .big-emoji { font-size: 3.5rem; line-height: 1; text-align: center; }
 .pill-wait { background: #ffe9a8; color: #5a4100; margin-left: 6px; }
+/* Holds the only Save button of the long settings page, so it stays in view. */
+.settings-bar { position: sticky; top: 0; z-index: 5; margin: 0 -20px; padding: 6px 20px; background: rgba(27, 29, 77, 0.92); }
+.settings-bar h1 { margin: 0; }
+.settings-bar .ok-text { color: #7be3a8; }
+.settings-bar .error { color: #ffb3ab; }
 .settings-section { margin-top: 16px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; width: 100%; }
 .sso-box { border: 2px dashed rgba(31, 27, 58, .3); border-radius: 14px; padding: 14px; width: 100%; box-sizing: border-box; }
@@ -1216,6 +1221,7 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
   .page { padding: 12px 14px 40px; }
   .card { padding: 16px; }
   .page h1 { font-size: 1.7rem; }
+  .settings-bar { margin: 0 -14px; padding: 6px 14px; }
 
   /* Top bar: logo and language on the first line, the buttons share the lines below. */
   .page:not(.editor) > .page-head { gap: 8px; }
